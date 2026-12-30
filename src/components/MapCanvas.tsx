@@ -72,7 +72,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
 
-  const [size, setSize] = useState({ width: 1200, height: 800 });
+  const [size, setSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1200,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const [showLabels, setShowLabels] = useState(true);
   const [hoverState, setHoverState] = useState<{
     index: number;

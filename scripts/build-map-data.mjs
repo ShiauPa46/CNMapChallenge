@@ -674,7 +674,7 @@ const metaPath = path.join(outDir, 'meta.json');
 
 const topoJsonStr = JSON.stringify(topo);
 const metaObj = {
-  version: '2026.1',
+  version: '2026.2',
   regionCount: regionMetas.length,
   mainBounds,
   insetBounds,

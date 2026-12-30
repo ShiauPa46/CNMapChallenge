@@ -161,12 +161,14 @@ function buildBorderChunks(multiLineCoords: number[][][], cols = 8, rows = 6): B
   return chunks;
 }
 
+const MAP_DATA_VERSION = '2026.2';
+
 export async function loadMapData(onProgress?: (label: string) => void): Promise<LoadedMapData> {
   onProgress?.('正在加载中国县级行政区数据…');
 
   const [metaRes, topoRes] = await Promise.all([
-    fetch('/map/meta.json'),
-    fetch('/map/china-counties.topo.json'),
+    fetch(`/map/meta.json?v=${MAP_DATA_VERSION}`),
+    fetch(`/map/china-counties.topo.json?v=${MAP_DATA_VERSION}`),
   ]);
 
   if (!metaRes.ok || !topoRes.ok) {
