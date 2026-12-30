@@ -47,6 +47,7 @@ export function LevelPopover({
     };
   }, [onClose]);
 
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 520;
   const popW = 248;
   const popH = prefectureCount > 1 ? 236 : 196;
   const vw = window.innerWidth;
@@ -62,8 +63,12 @@ export function LevelPopover({
   return (
     <div
       ref={ref}
-      style={{ left, top, width: popW }}
-      className="fixed z-40 rounded-2xl glass-panel p-3 shadow-xl text-[var(--fg)]"
+      style={isMobile ? undefined : { left, top, width: popW }}
+      className={
+        isMobile
+          ? 'fixed inset-x-3 bottom-3 z-40 rounded-2xl glass-panel p-4 shadow-2xl text-[var(--fg)]'
+          : 'fixed z-40 rounded-2xl glass-panel p-3 shadow-xl text-[var(--fg)]'
+      }
     >
       <div className="mb-2.5 flex items-start justify-between gap-2">
         <div className="min-w-0">

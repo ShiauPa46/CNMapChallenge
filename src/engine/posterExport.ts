@@ -4,9 +4,9 @@ import { computeInsetRect } from './hitTest';
 import { fitBoundsTransform, getMapPalette, renderMapScene } from './renderer';
 
 const DIMENSIONS = {
-  landscape: { width: 2400, height: 1600 },
-  portrait: { width: 1620, height: 2880 },
-  pure: { width: 2400, height: 1800 },
+  landscape: { width: 2000, height: 1400 },
+  portrait: { width: 1440, height: 2160 },
+  pure: { width: 2000, height: 1500 },
 } as const;
 
 function drawRoundedRect(
@@ -49,21 +49,23 @@ export function renderPosterCanvas(
   const fontFamily = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   const titleColor = isDark ? '#f8fafc' : '#0f172a';
   const subColor = isDark ? '#94a3b8' : '#475569';
-  const cardBg = isDark ? 'rgba(30, 41, 59, 0.85)' : 'rgba(255, 255, 255, 0.88)';
-  const cardBorder = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(148, 163, 184, 0.45)';
+  const cardBg = isDark ? 'rgba(22, 32, 51, 0.88)' : 'rgba(255, 255, 255, 0.90)';
+  const cardBorder = isDark ? 'rgba(148, 163, 184, 0.30)' : 'rgba(148, 163, 184, 0.45)';
+  const pct = ((stats.visitedRegions / stats.totalRegions) * 100).toFixed(1);
+  const sortedTiers = [...tiers].sort((a, b) => b.level - a.level);
 
   if (options.format === 'pure') {
     const viewport = fitBoundsTransform(mapData.meta.mainBounds, width, height, {
-      top: 56,
-      right: 56,
-      bottom: 84,
-      left: 56,
+      top: 32,
+      right: 32,
+      bottom: 36,
+      left: 32,
     });
     const insetRect = computeInsetRect(width, height, mapData.meta.insetBounds, {
-      marginRight: 52,
-      marginBottom: 72,
-      maxHeightRatio: 0.28,
-      minWidth: 220,
+      marginRight: 36,
+      marginBottom: 40,
+      maxHeightRatio: 0.19,
+      minWidth: 150,
     });
     renderMapScene(ctx, width, height, viewport, mapData, values, tiers, {
       isDark,
@@ -77,32 +79,161 @@ export function renderPosterCanvas(
       flashAlpha: 0,
     });
 
-    // Subtle attribution footer
-    ctx.font = `500 22px ${fontFamily}`;
+    ctx.font = `500 18px ${fontFamily}`;
     ctx.fillStyle = subColor;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('底图来源：天地图标准行政区划数据（港澳台区划经整理） · CNMapChallenge', 48, height - 28);
+    ctx.fillText('CNMapChallenge · 天地图', 36, height - 22);
     return canvas;
   }
 
-  const isPortrait = options.format === 'portrait';
-  const headerH = isPortrait ? 380 : 190;
-  const footerH = isPortrait ? 500 : 170;
-  const padX = isPortrait ? 64 : 72;
+  if (options.format === 'landscape') {
+    // Tight full-canvas map; text tucked into natural left negative spaces
+    const viewport = fitBoundsTransform(mapData.meta.mainBounds, width, height, {
+      top: 32,
+      right: 32,
+      bottom: 32,
+      left: 32,
+    });
+    const insetRect = computeInsetRect(width, height, mapData.meta.insetBounds, {
+      marginRight: 36,
+      marginBottom: 42,
+      maxHeightRatio: 0.20,
+      minWidth: 146,
+    });
+
+    renderMapScene(ctx, width, height, viewport, mapData, values, tiers, {
+      isDark,
+      showInset: true,
+      showLabels: options.showLabels,
+      showCountyBorders: options.showCountyBorders,
+      insetRect,
+      hoveredIndex: -1,
+      selectedIndex: -1,
+      flashIndex: -1,
+      flashAlpha: 0,
+    });
+
+    // Top-left blank area: Title + optional signature
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.font = `800 58px ${fontFamily}`;
+    ctx.fillStyle = titleColor;
+    ctx.fillText(options.title || '中国县级制霸地图', 52, 48);
+
+    if (options.signature.trim()) {
+      ctx.font = `500 24px ${fontFamily}`;
+      ctx.fillStyle = subColor;
+      ctx.fillText(options.signature.trim(), 54, 122);
+    }
+
+    // Bottom-left blank area: Compact stats + 3x2 legend card (+ rare achievement badge)
+    const cardW = 540;
+    const hasAch = Boolean(options.hasSanshaAchievement);
+    const cardH = hasAch ? 276 : 226;
+    const cardX = 52;
+    const cardY = height - 48 - cardH;
+
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 22);
+    ctx.fillStyle = cardBg;
+    ctx.fill();
+    ctx.strokeStyle = cardBorder;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Score row
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `900 52px ${fontFamily}`;
+    ctx.fillStyle = '#ef4444';
+    const scoreStr = String(stats.totalScore);
+    ctx.fillText(scoreStr, cardX + 28, cardY + 66);
+    const scoreW = ctx.measureText(scoreStr).width;
+
+    ctx.font = `600 20px ${fontFamily}`;
+    ctx.fillStyle = subColor;
+    ctx.fillText('分', cardX + 28 + scoreW + 6, cardY + 62);
+
+    ctx.textAlign = 'right';
+    ctx.font = `700 22px ${fontFamily}`;
+    ctx.fillStyle = titleColor;
+    ctx.fillText(`${stats.visitedRegions}/${stats.totalRegions} 县 (${pct}%)`, cardX + cardW - 28, cardY + 46);
+    ctx.font = `500 18px ${fontFamily}`;
+    ctx.fillStyle = subColor;
+    ctx.fillText(`足迹省份 ${stats.visitedProvinces}/${stats.totalProvinces}`, cardX + cardW - 28, cardY + 72);
+
+    // Divider
+    ctx.fillStyle = cardBorder;
+    ctx.fillRect(cardX + 28, cardY + 88, cardW - 56, 1);
+
+    // 3x2 Legend grid
+    const cellW = (cardW - 56) / 3;
+    sortedTiers.forEach((t, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = cardX + 28 + col * cellW;
+      const y = cardY + 110 + row * 52;
+
+      drawRoundedRect(ctx, x, y + 2, 24, 24, 6);
+      ctx.fillStyle = t.level === 0 ? palette.land : t.color;
+      ctx.fill();
+      if (t.level === 0) {
+        ctx.strokeStyle = cardBorder;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.font = `600 20px ${fontFamily}`;
+      ctx.fillStyle = titleColor;
+      ctx.fillText(t.label, x + 32, y);
+      ctx.font = `500 15px ${fontFamily}`;
+      ctx.fillStyle = subColor;
+      ctx.fillText(`${stats.tierCounts[t.level]} 县`, x + 32, y + 24);
+    });
+
+    if (hasAch) {
+      const pillY = cardY + cardH - 46;
+      drawRoundedRect(ctx, cardX + 28, pillY, cardW - 56, 32, 16);
+      ctx.fillStyle = isDark ? 'rgba(245, 158, 11, 0.2)' : 'rgba(254, 243, 199, 0.95)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 16px ${fontFamily}`;
+      ctx.fillStyle = isDark ? '#fcd34d' : '#b45309';
+      ctx.fillText('🏆 隐藏成就：你居然去过三沙市？！', cardX + cardW / 2, pillY + 16);
+    }
+
+    // Minimal credit
+    ctx.font = `500 16px ${fontFamily}`;
+    ctx.fillStyle = subColor;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('CNMapChallenge · 天地图', width - 36, height - 16);
+    return canvas;
+  }
+
+  // Compact Portrait (2:3 — 1440 x 2160)
+  const headerH = 200;
+  const hasAch = Boolean(options.hasSanshaAchievement);
+  const footerH = hasAch ? 310 : 256;
+  const padX = 36;
 
   const viewport = fitBoundsTransform(mapData.meta.mainBounds, width, height, {
-    top: headerH + 20,
+    top: headerH + 8,
     right: padX,
-    bottom: footerH + 20,
+    bottom: footerH + 16,
     left: padX,
   });
 
   const insetRect = computeInsetRect(width, height, mapData.meta.insetBounds, {
     marginRight: padX,
-    marginBottom: footerH + 28,
-    maxHeightRatio: isPortrait ? 0.18 : 0.25,
-    minWidth: isPortrait ? 200 : 210,
+    marginBottom: footerH + 24,
+    maxHeightRatio: 0.15,
+    minWidth: 132,
   });
 
   renderMapScene(ctx, width, height, viewport, mapData, values, tiers, {
@@ -117,192 +248,105 @@ export function renderPosterCanvas(
     flashAlpha: 0,
   });
 
-  // Header panel
-  const pct = ((stats.visitedRegions / stats.totalRegions) * 100).toFixed(1);
-  if (isPortrait) {
+  // Compact Header
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.font = `800 62px ${fontFamily}`;
+  ctx.fillStyle = titleColor;
+  ctx.fillText(options.title || '中国县级制霸地图', width / 2, 42);
+
+  // Inline stats strip
+  const pillW = width - padX * 2;
+  const pillY = 122;
+  const pillH = 64;
+  drawRoundedRect(ctx, padX, pillY, pillW, pillH, 18);
+  ctx.fillStyle = cardBg;
+  ctx.fill();
+  ctx.strokeStyle = cardBorder;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  const cols = [
+    { label: '总分', value: String(stats.totalScore), accent: true },
+    { label: '区县', value: `${stats.visitedRegions}/${stats.totalRegions}` },
+    { label: '覆盖率', value: `${pct}%` },
+    { label: '省份', value: `${stats.visitedProvinces}/${stats.totalProvinces}` },
+  ];
+  cols.forEach((col, i) => {
+    const cx = padX + (pillW / cols.length) * (i + 0.5);
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.font = `800 84px ${fontFamily}`;
-    ctx.fillStyle = titleColor;
-    ctx.fillText(options.title || '中国县级制霸地图', width / 2, 76);
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 28px ${fontFamily}`;
+    ctx.fillStyle = col.accent ? '#ef4444' : titleColor;
+    ctx.fillText(`${col.label} ${col.value}`, cx, pillY + pillH / 2);
+  });
 
-    ctx.font = `500 32px ${fontFamily}`;
-    ctx.fillStyle = subColor;
-    ctx.fillText('未简化县级行政边界 · 含台澎金马与港澳细分 · 南海十段线', width / 2, 182);
+  // Compact Bottom Legend Card
+  const legH = hasAch ? 236 : 182;
+  const legY = height - legH - 58;
+  drawRoundedRect(ctx, padX, legY, pillW, legH, 22);
+  ctx.fillStyle = cardBg;
+  ctx.fill();
+  ctx.strokeStyle = cardBorder;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-    // Stats pill bar
-    const pillW = width - padX * 2;
-    const pillY = 246;
-    const pillH = 112;
-    drawRoundedRect(ctx, padX, pillY, pillW, pillH, 28);
-    ctx.fillStyle = cardBg;
+  const cellW = pillW / 3;
+  sortedTiers.forEach((t, idx) => {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const x = padX + col * cellW + 52;
+    const y = legY + 26 + row * 74;
+
+    drawRoundedRect(ctx, x, y + 4, 34, 34, 8);
+    ctx.fillStyle = t.level === 0 ? palette.land : t.color;
     ctx.fill();
-    ctx.strokeStyle = cardBorder;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const cols = [
-      { label: '制霸总分', value: String(stats.totalScore) },
-      { label: '已解锁区县', value: `${stats.visitedRegions} / ${stats.totalRegions}` },
-      { label: '覆盖率', value: `${pct}%` },
-      { label: '足迹省份', value: `${stats.visitedProvinces} / ${stats.totalProvinces}` },
-    ];
-    cols.forEach((col, i) => {
-      const cx = padX + (pillW / cols.length) * (i + 0.5);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.font = `800 40px ${fontFamily}`;
-      ctx.fillStyle = i === 0 ? '#ef4444' : titleColor;
-      ctx.fillText(col.value, cx, pillY + 20);
-      ctx.font = `500 22px ${fontFamily}`;
-      ctx.fillStyle = subColor;
-      ctx.fillText(col.label, cx, pillY + 72);
-    });
-  } else {
-    // Landscape header
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `800 66px ${fontFamily}`;
-    ctx.fillStyle = titleColor;
-    ctx.fillText(options.title || '中国县级制霸地图', padX, 52);
-
-    ctx.font = `500 26px ${fontFamily}`;
-    ctx.fillStyle = subColor;
-    ctx.fillText('未简化县级行政边界 · 含台澎金马与港澳细分 · 南海十段线', padX, 134);
-
-    // Right stats card
-    const cardW = 740;
-    const cardH = 112;
-    const cardX = width - padX - cardW;
-    const cardY = 52;
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
-    ctx.fillStyle = cardBg;
-    ctx.fill();
-    ctx.strokeStyle = cardBorder;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const cols = [
-      { label: '制霸总分', value: String(stats.totalScore) },
-      { label: '区县', value: `${stats.visitedRegions}/${stats.totalRegions}` },
-      { label: '覆盖率', value: `${pct}%` },
-      { label: '省份', value: `${stats.visitedProvinces}/${stats.totalProvinces}` },
-    ];
-    cols.forEach((col, i) => {
-      const cx = cardX + (cardW / cols.length) * (i + 0.5);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.font = `800 36px ${fontFamily}`;
-      ctx.fillStyle = i === 0 ? '#ef4444' : titleColor;
-      ctx.fillText(col.value, cx, cardY + 20);
-      ctx.font = `500 20px ${fontFamily}`;
-      ctx.fillStyle = subColor;
-      ctx.fillText(col.label, cx, cardY + 68);
-    });
-  }
-
-  // Footer legend
-  const sortedTiers = [...tiers].sort((a, b) => b.level - a.level);
-  if (isPortrait) {
-    const legY = height - footerH + 30;
-    const cardW = width - padX * 2;
-    const cardH = 310;
-    drawRoundedRect(ctx, padX, legY, cardW, cardH, 28);
-    ctx.fillStyle = cardBg;
-    ctx.fill();
-    ctx.strokeStyle = cardBorder;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const cellW = cardW / 3;
-    const cellH = cardH / 2;
-    sortedTiers.forEach((t, idx) => {
-      const col = idx % 3;
-      const row = Math.floor(idx / 3);
-      const x = padX + col * cellW + 44;
-      const y = legY + row * cellH + 46;
-
-      drawRoundedRect(ctx, x, y, 42, 42, 10);
-      ctx.fillStyle = t.level === 0 ? palette.land : t.color;
-      ctx.fill();
-      if (t.level === 0) {
-        ctx.strokeStyle = cardBorder;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.font = `700 30px ${fontFamily}`;
-      ctx.fillStyle = titleColor;
-      ctx.fillText(t.label, x + 58, y - 2);
-      ctx.font = `500 24px ${fontFamily}`;
-      ctx.fillStyle = subColor;
-      ctx.fillText(`${stats.tierCounts[t.level]} 县 · ${t.score}分`, x + 58, y + 36);
-    });
-
-    // Signature & source
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    if (options.signature.trim()) {
-      ctx.font = `600 32px ${fontFamily}`;
-      ctx.fillStyle = titleColor;
-      ctx.fillText(options.signature.trim(), width / 2, height - 92);
-    }
-    ctx.font = `500 22px ${fontFamily}`;
-    ctx.fillStyle = subColor;
-    ctx.fillText('底图来源：天地图标准行政区划数据（港澳台区划经整理） · CNMapChallenge', width / 2, height - 46);
-  } else {
-    const legY = height - footerH + 22;
-    const legW = 1480;
-    const legH = 82;
-    drawRoundedRect(ctx, padX, legY, legW, legH, 20);
-    ctx.fillStyle = cardBg;
-    ctx.fill();
-    ctx.strokeStyle = cardBorder;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    const step = legW / sortedTiers.length;
-    sortedTiers.forEach((t, idx) => {
-      const x = padX + idx * step + 28;
-      const y = legY + 23;
-      drawRoundedRect(ctx, x, y, 36, 36, 9);
-      ctx.fillStyle = t.level === 0 ? palette.land : t.color;
-      ctx.fill();
-      if (t.level === 0) {
-        ctx.strokeStyle = cardBorder;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.font = `700 25px ${fontFamily}`;
-      ctx.fillStyle = titleColor;
-      ctx.fillText(`${t.label}`, x + 48, legY + legH / 2 - 1);
-
-      ctx.font = `500 21px ${fontFamily}`;
-      ctx.fillStyle = subColor;
-      ctx.fillText(`${stats.tierCounts[t.level]}`, x + 124, legY + legH / 2);
-    });
-
-    if (options.signature.trim()) {
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.font = `600 28px ${fontFamily}`;
-      ctx.fillStyle = titleColor;
-      ctx.fillText(options.signature.trim(), width - padX, legY + legH / 2);
+    if (t.level === 0) {
+      ctx.strokeStyle = cardBorder;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
     }
 
-    ctx.font = `500 21px ${fontFamily}`;
-    ctx.fillStyle = subColor;
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText('底图来源：天地图标准行政区划数据（港澳台区划经整理） · 含十段线插图', padX, height - 26);
+    ctx.textBaseline = 'top';
+    ctx.font = `700 26px ${fontFamily}`;
+    ctx.fillStyle = titleColor;
+    ctx.fillText(t.label, x + 48, y);
+    ctx.font = `500 20px ${fontFamily}`;
+    ctx.fillStyle = subColor;
+    ctx.fillText(`${stats.tierCounts[t.level]} 县 · ${t.score}分`, x + 48, y + 32);
+  });
 
-    ctx.textAlign = 'right';
-    ctx.fillText('CNMapChallenge', width - padX, height - 26);
+  if (hasAch) {
+    const achY = legY + legH - 54;
+    drawRoundedRect(ctx, padX + 44, achY, pillW - 88, 38, 19);
+    ctx.fillStyle = isDark ? 'rgba(245, 158, 11, 0.2)' : 'rgba(254, 243, 199, 0.95)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `600 20px ${fontFamily}`;
+    ctx.fillStyle = isDark ? '#fcd34d' : '#b45309';
+    ctx.fillText('🏆 隐藏成就：你居然去过三沙市？！', width / 2, achY + 19);
   }
+
+  ctx.textBaseline = 'bottom';
+  if (options.signature.trim()) {
+    ctx.textAlign = 'left';
+    ctx.font = `600 24px ${fontFamily}`;
+    ctx.fillStyle = titleColor;
+    ctx.fillText(options.signature.trim(), padX + 4, height - 18);
+  }
+  ctx.textAlign = options.signature.trim() ? 'right' : 'center';
+  ctx.font = `500 18px ${fontFamily}`;
+  ctx.fillStyle = subColor;
+  ctx.fillText(
+    'CNMapChallenge · 天地图',
+    options.signature.trim() ? width - padX - 4 : width / 2,
+    height - 20,
+  );
 
   return canvas;
 }

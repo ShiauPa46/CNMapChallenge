@@ -175,7 +175,7 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
 
   const [meta, topo] = (await Promise.all([metaRes.json(), topoRes.json()])) as [MapMeta, ChinaTopology];
 
-  onProgress?.('正在构建未简化矢量路径…');
+  onProgress?.('正在构建矢量地图…');
 
   const countyFC = feature(
     topo as unknown as Parameters<typeof feature>[0],
@@ -226,7 +226,31 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
     return a === b || !pa || !pb || pa.p !== pb.p;
   });
 
-  // Build merged unsimplified outer China land silhouette (1 fill call instead of 2,876!)
+  // Build merged per-province silhouettes (34 Path2Ds for crisp National View hover & spotlight)
+  const geomsByProv = new Map<string, Array<TopoGeom<CountyProps>>>();
+  for (const g of topo.objects.counties.geometries) {
+    const p = g.properties.p;
+    let list = geomsByProv.get(p);
+    if (!list) {
+      list = [];
+      geomsByProv.set(p, list);
+    }
+    list.push(g);
+  }
+  const provincePaths = new Map<string, Path2D>();
+  for (const [pCode, list] of geomsByProv.entries()) {
+    const pMerged = merge(
+      topoArg,
+      list as unknown as Parameters<typeof merge>[1],
+    ) as unknown as { type: 'MultiPolygon'; coordinates: number[][][][] };
+    const pPath = new Path2D();
+    addMultiPolygonToPath(pPath, pMerged.coordinates);
+    provincePaths.set(pCode, pPath);
+  }
+
+  const sanshaIndex = regions.findIndex((r) => r.meta.id === '460300');
+
+  // Build merged unsimplified outer China land silhouette (1 fill call instead of 2,875!)
   const landMulti = merge(
     topoArg,
     topo.objects.counties.geometries as unknown as Parameters<typeof merge>[1],
@@ -242,7 +266,8 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
   const provinceBorderChunks = buildBorderChunks(provinceMesh.coordinates, 8, 6);
 
   const linePaths: Record<LineKind, Path2D> = {
-    ten_dash: new Path2D(),
+    ten_dash_scs: new Path2D(),
+    ten_dash_tw: new Path2D(),
     undemarcated: new Path2D(),
     sar_border: new Path2D(),
     maritime: new Path2D(),
@@ -275,6 +300,8 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
     regionById,
     provinceByCode,
     prefectureByCode,
+    provincePaths,
+    sanshaIndex,
     chinaLandPath,
     countyBorderPath,
     prefectureBorderPath,

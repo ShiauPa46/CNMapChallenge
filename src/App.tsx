@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Image as ImageIcon,
   List,
   MousePointerClick,
@@ -41,6 +42,8 @@ export function App() {
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [achievementToast, setAchievementToast] = useState(false);
+  const [focusedProvince, setFocusedProvince] = useState<string | null>(null);
   const [selection, setSelection] = useState<{ index: number; x: number; y: number } | null>(null);
 
   const mapRef = useRef<MapCanvasHandle>(null);
@@ -71,7 +74,21 @@ export function App() {
     }, 2400);
   }, []);
 
-  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo
+  // Show celebratory toast when hidden Sansha achievement is newly unlocked
+  useEffect(() => {
+    if (store.sanshaUnlockNonce === 0) return;
+    setAchievementToast(true);
+    const timer = window.setTimeout(() => setAchievementToast(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [store.sanshaUnlockNonce]);
+
+  const exitProvinceView = useCallback(() => {
+    setSelection(null);
+    setFocusedProvince(null);
+    mapRef.current?.resetView();
+  }, []);
+
+  // Keyboard shortcuts: Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo, Esc exit province
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -85,11 +102,13 @@ export function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         store.redo();
+      } else if (e.key === 'Escape' && !exportOpen && !settingsOpen && !selection && focusedProvince) {
+        exitProvinceView();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  }, [store, exportOpen, settingsOpen, selection, focusedProvince, exitProvinceView]);
 
   const handleShare = async () => {
     try {
@@ -97,7 +116,7 @@ export function App() {
       window.history.replaceState(null, '', url.slice(window.location.origin.length));
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(url);
-        showToast('分享链接已复制（包含全部县级足迹）');
+        showToast('分享链接已复制');
       } else {
         showToast('已更新地址栏链接，请复制分享');
       }
@@ -113,6 +132,16 @@ export function App() {
     if (!selectedMeta || !mapData) return [];
     return mapData.regions.filter((r) => r.meta.c === selectedMeta.c).map((r) => r.meta.i);
   }, [selectedMeta, mapData]);
+
+  const focusedProvMeta = focusedProvince && mapData ? mapData.provinceByCode.get(focusedProvince) : null;
+  const focusedProvStat = useMemo(() => {
+    if (!focusedProvince || !store.stats) return null;
+    return store.stats.provinceStats.find((p) => p.code === focusedProvince) ?? null;
+  }, [focusedProvince, store.stats]);
+  const focusedProvIndices = useMemo(() => {
+    if (!focusedProvince || !mapData) return [];
+    return mapData.regions.filter((r) => r.meta.p === focusedProvince).map((r) => r.meta.i);
+  }, [focusedProvince, mapData]);
 
   const sortedTiers = useMemo(() => [...store.tiers].sort((a, b) => b.level - a.level), [store.tiers]);
 
@@ -140,7 +169,6 @@ export function App() {
         <div className="flex flex-col items-center gap-3 rounded-2xl glass-panel px-8 py-6 shadow-lg">
           <div className="h-8 w-8 animate-spin rounded-full border-3 border-[var(--border)] border-t-[var(--accent)]" />
           <div className="text-sm font-medium text-[var(--fg)]">{loadLabel}</div>
-          <div className="text-xs text-[var(--fg-muted)]">2,876 个未简化县级行政区矢量轮廓</div>
         </div>
       </div>
     );
@@ -156,7 +184,10 @@ export function App() {
         renderTick={store.renderTick}
         tiers={store.tiers}
         isDark={isDark}
+        showInset={store.showInset}
         activeBrush={store.activeBrush}
+        focusedProvince={focusedProvince}
+        onFocusProvinceChange={setFocusedProvince}
         selectedIndex={selection?.index ?? -1}
         onSelectRegion={(index, x, y) => setSelection({ index, x, y })}
         onClearSelection={() => setSelection(null)}
@@ -164,33 +195,6 @@ export function App() {
         onPaintRegion={store.paintRegionInStroke}
         onEndStroke={store.endStroke}
       />
-
-      {/* Shared Link Banner */}
-      {store.isViewingShared && (
-        <div className="fixed left-1/2 top-28 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full glass-panel px-3.5 py-1.5 text-xs shadow-lg xl:top-20">
-          <span className="font-medium">正在查看分享地图</span>
-          <button
-            type="button"
-            onClick={() => {
-              store.saveSharedAsOwn();
-              showToast('已保存到本地记录');
-            }}
-            className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-semibold text-white cursor-pointer"
-          >
-            覆盖保存为我的
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              store.exitSharedView();
-              showToast('已返回本地记录');
-            }}
-            className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[11px] hover:bg-[var(--surface-hover)] cursor-pointer"
-          >
-            返回我的
-          </button>
-        </div>
-      )}
 
       {/* Top Floating Toolbar */}
       <header
@@ -206,11 +210,8 @@ export function App() {
             panelOpen ? '2xl:justify-start' : 'xl:justify-start'
           }`}
         >
-          <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-2xl glass-panel px-3 py-1.5 shadow-md">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-sm font-extrabold tracking-tight text-[var(--fg)]">中国县级制霸</span>
-              <span className="hidden text-[10px] font-medium text-[var(--fg-muted)] 2xl:inline">未简化版</span>
-            </div>
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-2xl glass-panel px-3 py-1.5 shadow-md sm:gap-2.5">
+            <span className="text-sm font-extrabold tracking-tight text-[var(--fg)]">中国县级制霸</span>
             <div className="h-4 w-px bg-[var(--border)]" />
             <div className="flex items-baseline gap-1 tabular-nums">
               <span className="text-base font-black text-[var(--accent)]">{store.stats.totalScore}</span>
@@ -272,7 +273,7 @@ export function App() {
               type="button"
               aria-label="导出海报"
               onClick={() => setExportOpen(true)}
-              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[var(--accent)] px-3 text-xs font-semibold text-white shadow-md cursor-pointer"
+              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[var(--accent)] px-2.5 text-xs font-semibold text-white shadow-md sm:px-3 cursor-pointer"
             >
               <ImageIcon className="h-4 w-4" />
               <span className="hidden sm:inline">导出海报</span>
@@ -288,7 +289,7 @@ export function App() {
         >
           <button
             type="button"
-            title="点击县区弹出等级选择（默认，拖拽移动地图）"
+            title="默认模式：点击省份进入后选择县份"
             onClick={() => store.setActiveBrush(null)}
             className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               store.activeBrush === null
@@ -390,17 +391,120 @@ export function App() {
         </div>
       </header>
 
-      {/* Brush hint */}
-      {store.activeBrush !== null && (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-full glass-panel px-3 py-1 text-[11px] font-medium text-[var(--fg-muted)] shadow">
-          画刷模式中：拖动涂色 · 按住 Shift 可拖动地图 · 点「点选」退出
+      {/* Provincial Drill-Down Context Bar */}
+      {focusedProvince && focusedProvMeta && (
+        <div
+          className={`fixed left-1/2 top-[112px] z-20 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full glass-panel px-3 py-1.5 text-xs shadow-lg sm:top-[116px] ${
+            panelOpen ? '2xl:top-[70px] sm:-translate-x-[calc(50%+180px)]' : 'xl:top-[70px]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={exitProvinceView}
+            className="inline-flex items-center gap-1 rounded-full bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--fg)] shadow-sm hover:bg-[var(--surface-hover)] cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>返回全国</span>
+          </button>
+          <span className="font-bold text-[var(--fg)]">{focusedProvMeta.shortName}</span>
+          {focusedProvStat && (
+            <span className="tabular-nums text-[var(--fg-muted)]">
+              {focusedProvStat.visited}/{focusedProvStat.total} 县
+            </span>
+          )}
+          <div className="hidden h-3.5 w-px bg-[var(--border)] sm:block" />
+          <div className="hidden items-center gap-1 sm:flex">
+            <span className="text-[11px] text-[var(--fg-muted)]">整省：</span>
+            {sortedTiers
+              .filter((t) => t.level > 0)
+              .map((t) => (
+                <button
+                  key={t.level}
+                  type="button"
+                  title={`整省标记为「${t.label}」`}
+                  onClick={() => {
+                    store.setRegionsLevelBatch(focusedProvIndices, t.level);
+                    showToast(`已将 ${focusedProvMeta.shortName} 全部标记为「${t.label}」`);
+                  }}
+                  className="h-4 w-4 rounded-full border border-black/15 transition-transform hover:scale-125 cursor-pointer"
+                  style={{ backgroundColor: t.color }}
+                />
+              ))}
+          </div>
         </div>
       )}
 
-      {/* Attribution pill (desktop bottom-center) */}
-      {store.activeBrush === null && (
-        <div className="pointer-events-none fixed bottom-2.5 left-1/2 z-10 hidden -translate-x-1/2 text-[10px] text-[var(--fg-muted)]/75 md:block">
-          底图：天地图标准行政区划（未简化 · 台澎金马22县市，金马归福建 · 香港3区 · 澳门1块 · 含南海十段线）
+      {/* Shared Link Banner */}
+      {store.isViewingShared && (
+        <div
+          className={`fixed left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full glass-panel px-3.5 py-1.5 text-xs shadow-lg ${
+            focusedProvince ? 'top-[158px] xl:top-[116px]' : 'top-[114px] xl:top-[70px]'
+          }`}
+        >
+          <span className="font-medium">正在查看分享地图</span>
+          <button
+            type="button"
+            onClick={() => {
+              store.saveSharedAsOwn();
+              showToast('已保存到本地记录');
+            }}
+            className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-semibold text-white cursor-pointer"
+          >
+            保存为我的
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              store.exitSharedView();
+              showToast('已返回本地记录');
+            }}
+            className="rounded-full border border-[var(--border)] px-2.5 py-0.5 text-[11px] hover:bg-[var(--surface-hover)] cursor-pointer"
+          >
+            返回我的
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Bottom-Right Quick Actions (Undo / Redo / Share) */}
+      <div
+        className={`fixed z-20 flex items-center overflow-hidden rounded-xl glass-panel shadow-md sm:hidden ${
+          store.showInset ? 'bottom-4 left-1/2 -translate-x-1/2' : 'bottom-4 right-3'
+        }`}
+      >
+        <button
+          type="button"
+          aria-label="撤销"
+          disabled={!store.canUndo}
+          onClick={store.undo}
+          className="flex h-9 w-9 items-center justify-center hover:bg-[var(--surface-hover)] disabled:opacity-35 cursor-pointer disabled:cursor-default"
+        >
+          <Undo2 className="h-4 w-4" />
+        </button>
+        <div className="h-4 w-px bg-[var(--border)]" />
+        <button
+          type="button"
+          aria-label="重做"
+          disabled={!store.canRedo}
+          onClick={store.redo}
+          className="flex h-9 w-9 items-center justify-center hover:bg-[var(--surface-hover)] disabled:opacity-35 cursor-pointer disabled:cursor-default"
+        >
+          <Redo2 className="h-4 w-4" />
+        </button>
+        <div className="h-4 w-px bg-[var(--border)]" />
+        <button
+          type="button"
+          aria-label="分享链接"
+          onClick={() => void handleShare()}
+          className="flex h-9 w-9 items-center justify-center hover:bg-[var(--surface-hover)] cursor-pointer"
+        >
+          <Share2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Brush hint */}
+      {store.activeBrush !== null && (
+        <div className="pointer-events-none fixed bottom-16 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full glass-panel px-3 py-1 text-[11px] font-medium text-[var(--fg-muted)] shadow sm:bottom-4">
+          画刷模式：拖动涂色 · 按住 Shift 可拖动地图
         </div>
       )}
 
@@ -422,7 +526,7 @@ export function App() {
           onBatchPrefecture={(level) => {
             store.setRegionsLevelBatch(selectedPrefIndices, level);
             setSelection(null);
-            showToast(`已将 ${selectedPref?.name ?? ''}（${selectedPrefIndices.length}区县）批量标记`);
+            showToast(`已将 ${selectedPref?.name ?? ''} 批量标记`);
           }}
           onClose={() => setSelection(null)}
         />
@@ -436,11 +540,15 @@ export function App() {
         values={store.values}
         tiers={store.tiers}
         stats={store.stats}
+        hasSanshaAchievement={store.hasSanshaAchievement}
         onFocusRegion={(index) => {
+          const r = mapData.regions[index]?.meta;
+          if (r) setFocusedProvince(r.p);
           mapRef.current?.focusRegion(index);
           if (window.innerWidth < 768) setPanelOpen(false);
         }}
         onFocusProvince={(code) => {
+          setFocusedProvince(code);
           mapRef.current?.focusProvince(code);
           if (window.innerWidth < 768) setPanelOpen(false);
         }}
@@ -465,6 +573,7 @@ export function App() {
         signature={store.signature}
         onSignatureChange={store.setSignature}
         defaultDark={isDark}
+        hasSanshaAchievement={store.hasSanshaAchievement}
       />
 
       {/* Settings Modal */}
@@ -476,14 +585,33 @@ export function App() {
         onResetTiers={store.resetTiers}
         theme={store.theme}
         onThemeChange={store.setTheme}
+        showInset={store.showInset}
+        onShowInsetChange={store.setShowInset}
         onExportJson={store.exportJsonPayload}
         onImportJson={store.importJsonPayload}
         onClearAll={store.clearAll}
       />
 
-      {/* Toast */}
+      {/* Hidden Rare Achievement Toast */}
+      {achievementToast && (
+        <div
+          role="status"
+          onClick={() => setAchievementToast(false)}
+          className="fixed left-1/2 top-24 z-50 flex -translate-x-1/2 cursor-pointer items-center gap-3 whitespace-nowrap rounded-2xl border border-amber-400/70 bg-amber-50/95 px-4 py-3 text-slate-900 shadow-2xl backdrop-blur-md dark:bg-amber-950/95 dark:text-amber-50"
+        >
+          <span className="text-2xl">🏆</span>
+          <div>
+            <div className="text-[11px] font-bold tracking-wide text-amber-700 dark:text-amber-300">
+              隐藏稀有成就解锁
+            </div>
+            <div className="text-sm font-extrabold">你居然去过三沙市？！</div>
+          </div>
+        </div>
+      )}
+
+      {/* Standard Toast */}
       {toast && (
-        <div className="pointer-events-none fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--fg)] px-4 py-2 text-xs font-medium text-[var(--surface)] shadow-xl">
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--fg)] px-4 py-2 text-xs font-medium text-[var(--surface)] shadow-xl sm:bottom-16">
           {toast}
         </div>
       )}

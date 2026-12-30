@@ -4,6 +4,7 @@ import { decodeValuesFromHash, encodeValuesToHash } from './urlShare';
 
 const STORAGE_KEY = 'cn-map-challenge:v1';
 const THEME_KEY = 'cn-map-challenge:theme';
+const INSET_KEY = 'cn-map-challenge:show-inset';
 const MAX_HISTORY = 50;
 
 export const DEFAULT_TIERS: TierConfig[] = [
@@ -110,6 +111,17 @@ function readInitialTheme(): ThemeMode {
   return 'system';
 }
 
+function readInitialShowInset(): boolean {
+  try {
+    const saved = localStorage.getItem(INSET_KEY);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    // ignore
+  }
+  return typeof window !== 'undefined' ? window.innerWidth >= 640 : true;
+}
+
 export interface MapStats {
   totalRegions: number;
   visitedRegions: number;
@@ -141,13 +153,30 @@ export function useMapStore(meta: MapMeta | null) {
   const [signature, setSignature] = useState<string>(() => loadLocalState()?.signature ?? '');
   const [activeBrush, setActiveBrush] = useState<number | null>(null);
   const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
+  const [showInset, setShowInsetState] = useState<boolean>(readInitialShowInset);
   const [isViewingShared, setIsViewingShared] = useState(false);
+  const [sanshaUnlockNonce, setSanshaUnlockNonce] = useState(0);
 
   const ownSavedValuesRef = useRef<Uint8Array | null>(null);
   const undoStackRef = useRef<Uint8Array[]>([]);
   const redoStackRef = useRef<Uint8Array[]>([]);
   const [historyMeta, setHistoryMeta] = useState({ canUndo: false, canRedo: false });
   const initializedRef = useRef(false);
+
+  const sanshaIndex = useMemo(
+    () => (meta ? meta.regions.findIndex((r) => r.id === '460300') : -1),
+    [meta],
+  );
+  const hasSanshaAchievement = sanshaIndex >= 0 && (values[sanshaIndex] ?? 0) > 0;
+
+  const setShowInset = useCallback((next: boolean) => {
+    setShowInsetState(next);
+    try {
+      localStorage.setItem(INSET_KEY, next ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Sync theme to documentElement
   useEffect(() => {
@@ -234,6 +263,9 @@ export function useMapStore(meta: MapMeta | null) {
     (index: number, level: number) => {
       setValues((prev) => {
         if (index < 0 || index >= prev.length || prev[index] === level) return prev;
+        if (index === sanshaIndex && prev[index] === 0 && level > 0) {
+          setSanshaUnlockNonce((n) => n + 1);
+        }
         pushUndoSnapshot(new Uint8Array(prev));
         const next = new Uint8Array(prev);
         next[index] = level;
@@ -241,20 +273,24 @@ export function useMapStore(meta: MapMeta | null) {
       });
       setRenderTick((t) => t + 1);
     },
-    [pushUndoSnapshot],
+    [pushUndoSnapshot, sanshaIndex],
   );
 
   const setRegionsLevelBatch = useCallback(
     (indices: number[], level: number) => {
       setValues((prev) => {
         let changed = false;
+        let unlockedSansha = false;
         for (const idx of indices) {
           if (idx >= 0 && idx < prev.length && prev[idx] !== level) {
             changed = true;
-            break;
+            if (idx === sanshaIndex && prev[idx] === 0 && level > 0) {
+              unlockedSansha = true;
+            }
           }
         }
         if (!changed) return prev;
+        if (unlockedSansha) setSanshaUnlockNonce((n) => n + 1);
         pushUndoSnapshot(new Uint8Array(prev));
         const next = new Uint8Array(prev);
         for (const idx of indices) {
@@ -266,7 +302,7 @@ export function useMapStore(meta: MapMeta | null) {
       });
       setRenderTick((t) => t + 1);
     },
-    [pushUndoSnapshot],
+    [pushUndoSnapshot, sanshaIndex],
   );
 
   // Brush stroke helpers (snapshot taken once at pointer down)
@@ -278,16 +314,22 @@ export function useMapStore(meta: MapMeta | null) {
     strokeChangedRef.current = false;
   }, [values]);
 
-  const paintRegionInStroke = useCallback((index: number, level: number) => {
-    setValues((prev) => {
-      if (index < 0 || index >= prev.length || prev[index] === level) return prev;
-      strokeChangedRef.current = true;
-      const next = new Uint8Array(prev);
-      next[index] = level;
-      return next;
-    });
-    setRenderTick((t) => t + 1);
-  }, []);
+  const paintRegionInStroke = useCallback(
+    (index: number, level: number) => {
+      setValues((prev) => {
+        if (index < 0 || index >= prev.length || prev[index] === level) return prev;
+        if (index === sanshaIndex && prev[index] === 0 && level > 0) {
+          setSanshaUnlockNonce((n) => n + 1);
+        }
+        strokeChangedRef.current = true;
+        const next = new Uint8Array(prev);
+        next[index] = level;
+        return next;
+      });
+      setRenderTick((t) => t + 1);
+    },
+    [sanshaIndex],
+  );
 
   const endStroke = useCallback(() => {
     if (strokeChangedRef.current && strokeSnapshotRef.current) {
@@ -489,6 +531,10 @@ export function useMapStore(meta: MapMeta | null) {
     setActiveBrush,
     theme,
     setTheme: setThemeState,
+    showInset,
+    setShowInset,
+    hasSanshaAchievement,
+    sanshaUnlockNonce,
     isViewingShared,
     saveSharedAsOwn,
     exitSharedView,

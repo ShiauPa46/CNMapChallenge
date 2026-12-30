@@ -30,7 +30,10 @@ interface MapCanvasProps {
   renderTick: number;
   tiers: TierConfig[];
   isDark: boolean;
+  showInset: boolean;
   activeBrush: number | null;
+  focusedProvince: string | null;
+  onFocusProvinceChange: (code: string | null) => void;
   selectedIndex: number;
   onSelectRegion: (index: number, screenX: number, screenY: number) => void;
   onClearSelection: () => void;
@@ -41,7 +44,7 @@ interface MapCanvasProps {
 
 const MIN_SCALE_FACTOR = 0.75;
 const MAX_SCALE = 36;
-const INSET_SHADOW_PAD = 16;
+const INSET_SHADOW_PAD = 14;
 const SETTLE_DELAY_MS = 90;
 
 export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function MapCanvas(
@@ -51,7 +54,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     renderTick,
     tiers,
     isDark,
+    showInset,
     activeBrush,
+    focusedProvince,
+    onFocusProvinceChange,
     selectedIndex,
     onSelectRegion,
     onClearSelection,
@@ -68,13 +74,20 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
 
   const [size, setSize] = useState({ width: 1200, height: 800 });
   const [showLabels, setShowLabels] = useState(true);
-  const [showInset, setShowInset] = useState(true);
-  const [hoveredIndex, setHoveredIndex] = useState<number>(-1);
+  const [hoverState, setHoverState] = useState<{
+    index: number;
+    provCode: string | null;
+    inInset: boolean;
+  }>({ index: -1, provCode: null, inInset: false });
 
   const viewportRef = useRef<ViewportTransform>({ scale: 1, offsetX: 0, offsetY: 0 });
   const baseScaleRef = useRef<number>(1);
   const insetRectRef = useRef<InsetRect | null>(null);
-  const hoveredIndexRef = useRef<number>(-1);
+  const hoverRef = useRef<{ index: number; provCode: string | null; inInset: boolean }>({
+    index: -1,
+    provCode: null,
+    inInset: false,
+  });
   const flashRef = useRef<{ index: number; alpha: number; rafId: number }>({
     index: -1,
     alpha: 0,
@@ -88,7 +101,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
   const pendingHoverPtRef = useRef<{ localX: number; localY: number; clientX: number; clientY: number } | null>(null);
   const settleTimerRef = useRef<number>(0);
 
-  // Offscreen snapshot of main map (without inset box) for 120fps pan/pinch/wheel blits
   const snapshotRef = useRef<{
     canvas: HTMLCanvasElement;
     viewport: ViewportTransform;
@@ -98,7 +110,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     valid: boolean;
   } | null>(null);
 
-  // Offscreen cached 南海诸岛 inset box (including shadow margin)
   const insetCacheRef = useRef<{
     canvas: HTMLCanvasElement;
     width: number;
@@ -109,14 +120,25 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
 
   const spatialIndex = useMemo(() => buildSpatialIndex(mapData.regions), [mapData.regions]);
 
-  // Combine all visited regions into <= 5 Path2D objects once per data change
   const tierPaths = useMemo(
     () => buildTierPaths(mapData, values),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mapData, values, renderTick],
   );
 
-  // Keep latest values/props in refs for smooth RAF rendering without rebinding listeners
+  // Province visited counts for national-view tooltip
+  const provVisitedMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (let i = 0; i < mapData.regions.length; i++) {
+      if ((values[i] ?? 0) > 0) {
+        const p = mapData.regions[i].meta.p;
+        map.set(p, (map.get(p) ?? 0) + 1);
+      }
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapData, values, renderTick]);
+
   const stateRef = useRef({
     mapData,
     values,
@@ -124,6 +146,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     tiers,
     isDark,
     activeBrush,
+    focusedProvince,
     selectedIndex,
     showLabels,
     showInset,
@@ -136,6 +159,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     tiers,
     isDark,
     activeBrush,
+    focusedProvince,
     selectedIndex,
     showLabels,
     showInset,
@@ -173,8 +197,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       s.mapData,
       {
         isDark: s.isDark,
-        hoveredIndex: hoveredIndexRef.current,
+        hoveredIndex: hoverRef.current.index,
+        hoveredProvinceCode: hoverRef.current.provCode,
+        hoveredInset: hoverRef.current.inInset,
         selectedIndex: s.selectedIndex,
+        focusedProvince: s.focusedProvince,
         flashIndex: flashRef.current.index,
         flashAlpha: flashRef.current.alpha,
       },
@@ -234,7 +261,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
           offsetX: INSET_SHADOW_PAD + (r.offsetX - r.x),
           offsetY: INSET_SHADOW_PAD + (r.offsetY - r.y),
         };
-        renderInsetBox(ictx, localRect, s.mapData, s.tierPaths, s.tiers, s.isDark, true, true);
+        renderInsetBox(ictx, localRect, s.mapData, s.values, s.tierPaths, s.tiers, s.isDark, true, true);
       }
       cache.valid = true;
     }
@@ -271,10 +298,11 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
         showLabels: s.showLabels,
         showCountyBorders: true,
         insetRectForLabelAvoidance: insetRectRef.current,
+        hideScsDashOnMain: s.showInset,
+        focusedProvince: s.focusedProvince,
       },
     );
 
-    // Snapshot main map BEFORE drawing inset box on top
     let snap = snapshotRef.current;
     if (!snap) {
       snap = {
@@ -303,9 +331,7 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       snap.valid = true;
     }
 
-    // Blit cached inset box
     blitInsetBox(ctx, dpr);
-    // Sync highlight overlay to new viewport
     drawOverlayNow();
   }, [blitInsetBox, drawOverlayNow]);
 
@@ -389,10 +415,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     const { width, height } = stateRef.current.size;
     const isMobile = width < 640;
     const fit = fitBoundsTransform(stateRef.current.mapData.meta.mainBounds, width, height, {
-      top: isMobile ? 116 : 82,
-      right: 24,
-      bottom: isMobile ? 84 : 28,
-      left: 24,
+      top: isMobile ? 116 : 78,
+      right: isMobile ? 12 : 24,
+      bottom: isMobile ? 64 : 24,
+      left: isMobile ? 12 : 24,
     });
     viewportRef.current = fit;
     baseScaleRef.current = fit.scale;
@@ -425,6 +451,36 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     [scheduleOverlayDraw],
   );
 
+  const zoomToProvinceBounds = useCallback(
+    (code: string) => {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const r of stateRef.current.mapData.regions) {
+        if (r.meta.p !== code || r.meta.id === '460300') continue;
+        const bb = r.meta.bbox;
+        if (bb[0] < minX) minX = bb[0];
+        if (bb[1] < minY) minY = bb[1];
+        if (bb[2] > maxX) maxX = bb[2];
+        if (bb[3] > maxY) maxY = bb[3];
+      }
+      if (!Number.isFinite(minX)) return;
+      const { width, height } = stateRef.current.size;
+      const isMobile = width < 640;
+      const fit = fitBoundsTransform([minX, minY, maxX, maxY], width, height, {
+        top: isMobile ? 168 : 132,
+        right: isMobile ? 28 : 56,
+        bottom: isMobile ? 76 : 48,
+        left: isMobile ? 28 : 56,
+      });
+      fit.scale = Math.min(MAX_SCALE, fit.scale);
+      viewportRef.current = fit;
+      scheduleFullDraw();
+    },
+    [scheduleFullDraw],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
@@ -442,12 +498,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
           bb[3] + pad,
         ];
         const fit = fitBoundsTransform(targetBounds, width, height, {
-          top: 90,
+          top: 120,
           right: 60,
           bottom: 60,
           left: 60,
         });
-        fit.scale = Math.min(MAX_SCALE, Math.max(baseScaleRef.current * 2.2, fit.scale));
+        fit.scale = Math.min(MAX_SCALE, Math.max(baseScaleRef.current * 2.4, fit.scale));
         const cx = (bb[0] + bb[2]) / 2;
         const cy = (bb[1] + bb[3]) / 2;
         fit.offsetX = width / 2 - cx * fit.scale;
@@ -457,33 +513,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
         animateFlash(index);
       },
       focusProvince(code: string) {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const r of stateRef.current.mapData.regions) {
-          if (r.meta.p !== code) continue;
-          const bb = r.meta.bbox;
-          if (bb[0] < minX) minX = bb[0];
-          if (bb[1] < minY) minY = bb[1];
-          if (bb[2] > maxX) maxX = bb[2];
-          if (bb[3] > maxY) maxY = bb[3];
-        }
-        if (!Number.isFinite(minX)) return;
-        const { width, height } = stateRef.current.size;
-        viewportRef.current = fitBoundsTransform([minX, minY, maxX, maxY], width, height, {
-          top: 96,
-          right: 48,
-          bottom: 56,
-          left: 48,
-        });
-        scheduleFullDraw();
+        zoomToProvinceBounds(code);
       },
     }),
-    [animateFlash, resetView, scheduleFullDraw],
+    [animateFlash, resetView, scheduleFullDraw, zoomToProvinceBounds],
   );
 
-  // Observe container resize
   const fittedOnceRef = useRef(false);
   useEffect(() => {
     const el = containerRef.current;
@@ -497,7 +532,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     return () => ro.disconnect();
   }, []);
 
-  // Invalidate caches & redraw when base visual inputs change
   useEffect(() => {
     if (snapshotRef.current) snapshotRef.current.valid = false;
     if (insetCacheRef.current) insetCacheRef.current.valid = false;
@@ -507,14 +541,12 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     } else {
       scheduleFullDraw();
     }
-  }, [tierPaths, tiers, isDark, showLabels, showInset, size, resetView, scheduleFullDraw]);
+  }, [tierPaths, tiers, isDark, showLabels, showInset, focusedProvince, size, resetView, scheduleFullDraw]);
 
-  // Selection changes ONLY repaint the lightweight overlay canvas
   useEffect(() => {
     scheduleOverlayDraw();
   }, [selectedIndex, scheduleOverlayDraw]);
 
-  // Cleanup pending timers/RAFs on unmount
   useEffect(() => {
     return () => {
       if (baseRafRef.current) cancelAnimationFrame(baseRafRef.current);
@@ -525,7 +557,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     };
   }, []);
 
-  // Pointer & Wheel gestures
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragRef = useRef<{
     active: boolean;
@@ -566,7 +597,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     [scheduleFastTransformDraw, scheduleFullDraw],
   );
 
-  // Wheel listener (non-passive so we can preventDefault)
   useEffect(() => {
     const canvas = baseCanvasRef.current;
     if (!canvas) return;
@@ -589,12 +619,26 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
   };
 
   const clearHover = useCallback(() => {
-    if (hoveredIndexRef.current !== -1) {
-      hoveredIndexRef.current = -1;
-      setHoveredIndex(-1);
+    if (hoverRef.current.index !== -1 || hoverRef.current.provCode !== null || hoverRef.current.inInset) {
+      hoverRef.current = { index: -1, provCode: null, inInset: false };
+      setHoverState({ index: -1, provCode: null, inInset: false });
       scheduleOverlayDraw();
     }
   }, [scheduleOverlayDraw]);
+
+  const isPointInInset = (sx: number, sy: number): boolean => {
+    const ir = insetRectRef.current;
+    return Boolean(ir && stateRef.current.showInset && sx >= ir.x && sx <= ir.x + ir.w && sy >= ir.y && sy <= ir.y + ir.h);
+  };
+
+  const hitTestWithInsetRule = (sx: number, sy: number): { index: number; inInset: boolean } => {
+    if (isPointInInset(sx, sy)) {
+      return { index: stateRef.current.mapData.sanshaIndex, inInset: true };
+    }
+    const { ax, ay } = screenToAlbers(sx, sy, viewportRef.current, null);
+    const index = hitTestAlbers(ax, ay, spatialIndex, stateRef.current.mapData.regions);
+    return { index, inInset: false };
+  };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -630,11 +674,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       clearHover();
       onBeginStroke();
       onClearSelection();
-      const { ax, ay } = screenToAlbers(pt.x, pt.y, viewportRef.current, insetRectRef.current);
-      const hit = hitTestAlbers(ax, ay, spatialIndex, stateRef.current.mapData.regions);
-      if (hit >= 0) {
-        dragRef.current.lastPainted = hit;
-        onPaintRegion(hit, brush);
+      const { index } = hitTestWithInsetRule(pt.x, pt.y);
+      if (index >= 0) {
+        dragRef.current.lastPainted = index;
+        onPaintRegion(index, brush);
       }
     }
   };
@@ -666,11 +709,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       }
 
       if (drag.mode === 'brush' && stateRef.current.activeBrush !== null) {
-        const { ax, ay } = screenToAlbers(pt.x, pt.y, viewportRef.current, insetRectRef.current);
-        const hit = hitTestAlbers(ax, ay, spatialIndex, stateRef.current.mapData.regions);
-        if (hit >= 0 && hit !== drag.lastPainted) {
-          drag.lastPainted = hit;
-          onPaintRegion(hit, stateRef.current.activeBrush);
+        const { index } = hitTestWithInsetRule(pt.x, pt.y);
+        if (index >= 0 && index !== drag.lastPainted) {
+          drag.lastPainted = index;
+          onPaintRegion(index, stateRef.current.activeBrush);
         }
       } else if (drag.moved) {
         viewportRef.current = {
@@ -685,11 +727,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
       return;
     }
 
-    // Idle mouse hover: direct DOM tooltip move + RAF-throttled hit-test (zero React re-render per pixel)
     if (e.pointerType === 'mouse') {
       const tip = tooltipRef.current;
       if (tip) {
-        const tx = Math.min(window.innerWidth - 220, e.clientX + 14);
+        const tx = Math.min(window.innerWidth - 230, e.clientX + 14);
         const ty = Math.max(60, e.clientY - 46);
         tip.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
       }
@@ -707,20 +748,25 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
           pendingHoverPtRef.current = null;
           if (!pending || dragRef.current.active) return;
 
-          const { ax, ay } = screenToAlbers(
-            pending.localX,
-            pending.localY,
-            viewportRef.current,
-            insetRectRef.current,
-          );
-          const hit = hitTestAlbers(ax, ay, spatialIndex, stateRef.current.mapData.regions);
-          if (hit !== hoveredIndexRef.current) {
-            hoveredIndexRef.current = hit;
-            setHoveredIndex(hit);
+          const s = stateRef.current;
+          const { index, inInset } = hitTestWithInsetRule(pending.localX, pending.localY);
+          const next = {
+            index: inInset ? index : s.focusedProvince ? index : -1,
+            provCode: !inInset && !s.focusedProvince && index >= 0 ? s.mapData.regions[index].meta.p : null,
+            inInset,
+          };
+
+          if (
+            next.index !== hoverRef.current.index ||
+            next.provCode !== hoverRef.current.provCode ||
+            next.inInset !== hoverRef.current.inInset
+          ) {
+            hoverRef.current = next;
+            setHoverState(next);
             scheduleOverlayDraw();
             const el = tooltipRef.current;
             if (el) {
-              const tx = Math.min(window.innerWidth - 220, pending.clientX + 14);
+              const tx = Math.min(window.innerWidth - 230, pending.clientX + 14);
               const ty = Math.max(60, pending.clientY - 46);
               el.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
             }
@@ -744,15 +790,44 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     if (drag.active && pointersRef.current.size === 0) {
       drag.active = false;
       if (drag.moved) {
-        // Snap immediately to crisp unsimplified vectors when pan ends
         scheduleFullDraw();
       } else {
-        const { ax, ay } = screenToAlbers(pt.x, pt.y, viewportRef.current, insetRectRef.current);
-        const hit = hitTestAlbers(ax, ay, spatialIndex, stateRef.current.mapData.regions);
-        if (hit >= 0) {
-          onSelectRegion(hit, e.clientX, e.clientY);
-        } else {
+        const s = stateRef.current;
+        const { index, inInset } = hitTestWithInsetRule(pt.x, pt.y);
+
+        // Clicking 南海诸岛 inset box always selects 三沙市
+        if (inInset && index >= 0) {
+          onSelectRegion(index, e.clientX, e.clientY);
+          return;
+        }
+
+        if (index < 0) {
           onClearSelection();
+          return;
+        }
+
+        const region = s.mapData.regions[index].meta;
+        const prov = s.mapData.provinceByCode.get(region.p);
+
+        if (!s.focusedProvince) {
+          // National View: click enters province (and opens picker immediately for 1-unit Macau)
+          onClearSelection();
+          onFocusProvinceChange(region.p);
+          zoomToProvinceBounds(region.p);
+          if (prov && prov.count === 1) {
+            onSelectRegion(index, e.clientX, e.clientY);
+          }
+        } else if (region.p !== s.focusedProvince) {
+          // Switch cleanly to the clicked province
+          onClearSelection();
+          onFocusProvinceChange(region.p);
+          zoomToProvinceBounds(region.p);
+          if (prov && prov.count === 1) {
+            onSelectRegion(index, e.clientX, e.clientY);
+          }
+        } else {
+          // Inside focused province: pick county
+          onSelectRegion(index, e.clientX, e.clientY);
         }
       }
     }
@@ -763,15 +838,23 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
     clearHover();
   };
 
-  const hoveredRegion = hoveredIndex >= 0 ? mapData.regions[hoveredIndex]?.meta : null;
-  const hoveredProv = hoveredRegion ? mapData.provinceByCode.get(hoveredRegion.p) : null;
+  const hoveredRegion = hoverState.index >= 0 ? mapData.regions[hoverState.index]?.meta : null;
+  const hoveredProv = hoverState.provCode
+    ? mapData.provinceByCode.get(hoverState.provCode)
+    : hoveredRegion
+      ? mapData.provinceByCode.get(hoveredRegion.p)
+      : null;
   const hoveredPref = hoveredRegion ? mapData.prefectureByCode.get(hoveredRegion.c) : null;
   const hoveredTier = hoveredRegion ? tiers.find((t) => t.level === (values[hoveredRegion.i] ?? 0)) : null;
-  const showTooltip = Boolean(hoveredRegion && selectedIndex !== hoveredRegion.i);
+
+  const showTooltip = hoverState.inInset
+    ? selectedIndex !== mapData.sanshaIndex
+    : focusedProvince
+      ? Boolean(hoveredRegion && selectedIndex !== hoveredRegion.i)
+      : Boolean(hoverState.provCode && hoveredProv);
 
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden touch-none select-none">
-      {/* Bottom Canvas: cached unsimplified map + inset box */}
       <canvas
         ref={baseCanvasRef}
         onPointerDown={handlePointerDown}
@@ -780,17 +863,16 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
         onPointerCancel={handlePointerUp}
         onPointerLeave={handlePointerLeave}
         className={`block h-full w-full ${
-          activeBrush !== null ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+          activeBrush !== null ? 'cursor-crosshair' : 'cursor-pointer'
         }`}
       />
 
-      {/* Top Canvas: ultra-lightweight hover / selection / flash highlights */}
       <canvas
         ref={overlayCanvasRef}
         className="pointer-events-none absolute inset-0 block h-full w-full"
       />
 
-      {/* Hover Tooltip (positioned via direct DOM transform, zero re-render per mouse pixel) */}
+      {/* Hover Tooltip */}
       <div
         ref={tooltipRef}
         style={{
@@ -801,7 +883,21 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
         }}
         className="pointer-events-none fixed z-30 rounded-xl glass-panel px-2.5 py-1.5 text-xs shadow-lg will-change-transform"
       >
-        {hoveredRegion && (
+        {hoverState.inInset ? (
+          <>
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--fg)]">
+              <span
+                className="h-2.5 w-2.5 rounded-full border border-black/15"
+                style={{
+                  backgroundColor: hoveredTier && hoveredTier.level > 0 ? hoveredTier.color : 'transparent',
+                }}
+              />
+              <span>三沙市</span>
+              <span className="font-normal text-[var(--fg-muted)]">· {hoveredTier?.label}</span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">海南省 · 点击标记</div>
+          </>
+        ) : focusedProvince && hoveredRegion ? (
           <>
             <div className="flex items-center gap-1.5 font-semibold text-[var(--fg)]">
               <span
@@ -818,7 +914,14 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
               {hoveredPref && hoveredPref.name !== hoveredProv?.name ? ` · ${hoveredPref.name}` : ''}
             </div>
           </>
-        )}
+        ) : hoveredProv ? (
+          <>
+            <div className="font-semibold text-[var(--fg)]">{hoveredProv.name}</div>
+            <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+              已解锁 {provVisitedMap.get(hoveredProv.code) ?? 0}/{hoveredProv.count} · 点击进入选择区县
+            </div>
+          </>
+        ) : null}
       </div>
 
       {/* Bottom-left Map Controls */}
@@ -845,7 +948,10 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
           <button
             type="button"
             title="重置视野"
-            onClick={resetView}
+            onClick={() => {
+              onFocusProvinceChange(null);
+              resetView();
+            }}
             className="flex h-9 w-9 items-center justify-center text-[var(--fg)] hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
@@ -861,16 +967,6 @@ export const MapCanvas = forwardRef<MapCanvasHandle, MapCanvasProps>(function Ma
           }`}
         >
           <Tag className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          title={showInset ? '隐藏南海插图框' : '显示南海插图框'}
-          onClick={() => setShowInset((v) => !v)}
-          className={`hidden h-9 w-9 items-center justify-center rounded-xl glass-panel text-[11px] font-bold shadow-md sm:flex cursor-pointer ${
-            showInset ? 'text-[var(--accent)]' : 'text-[var(--fg-muted)]'
-          }`}
-        >
-          南海
         </button>
       </div>
     </div>

@@ -102,12 +102,15 @@ export function computeInsetRect(
   const aspect = iw / ih;
 
   const isCompact = canvasWidth < 640;
-  const maxH = canvasHeight * (options?.maxHeightRatio ?? (isCompact ? 0.24 : 0.28));
-  const minW = options?.minWidth ?? (isCompact ? 86 : 112);
-  let h = Math.max(minW / aspect, Math.min(maxH, canvasWidth * 0.22));
+  const maxH = canvasHeight * (options?.maxHeightRatio ?? (isCompact ? 0.19 : 0.21));
+  const minW = options?.minWidth ?? (isCompact ? 80 : 92);
+  let h = Math.max(minW / aspect, Math.min(maxH, canvasWidth * 0.17));
   let w = h * aspect;
-  if (w > canvasWidth * 0.34) {
-    w = canvasWidth * 0.34;
+  if (w > canvasWidth * 0.22 && !options?.maxHeightRatio) {
+    w = canvasWidth * 0.22;
+    h = w / aspect;
+  } else if (w > canvasWidth * 0.30) {
+    w = canvasWidth * 0.30;
     h = w / aspect;
   }
 

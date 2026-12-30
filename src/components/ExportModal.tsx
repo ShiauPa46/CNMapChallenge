@@ -17,6 +17,7 @@ interface ExportModalProps {
   signature: string;
   onSignatureChange: (v: string) => void;
   defaultDark: boolean;
+  hasSanshaAchievement: boolean;
 }
 
 export function ExportModal({
@@ -31,6 +32,7 @@ export function ExportModal({
   signature,
   onSignatureChange,
   defaultDark,
+  hasSanshaAchievement,
 }: ExportModalProps) {
   const [format, setFormat] = useState<ExportOptions['format']>('landscape');
   const [theme, setTheme] = useState<ExportOptions['theme']>(defaultDark ? 'dark' : 'light');
@@ -60,6 +62,7 @@ export function ExportModal({
         signature,
         showLabels,
         showCountyBorders,
+        hasSanshaAchievement,
       });
       posterCanvasRef.current = canvas;
       const host = previewRef.current;
@@ -70,7 +73,7 @@ export function ExportModal({
       }
     }, 60);
     return () => window.clearTimeout(timer);
-  }, [open, mapData, values, tiers, stats, format, theme, title, signature, showLabels, showCountyBorders]);
+  }, [open, mapData, values, tiers, stats, format, theme, title, signature, showLabels, showCountyBorders, hasSanshaAchievement]);
 
   const handleDownload = async () => {
     const canvas = posterCanvasRef.current;
@@ -112,8 +115,8 @@ export function ExportModal({
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: 'landscape', label: '横版 3:2' },
-                  { id: 'portrait', label: '竖版 9:16' },
+                  { id: 'landscape', label: '横版 10:7' },
+                  { id: 'portrait', label: '竖版 2:3' },
                   { id: 'pure', label: '纯净地图' },
                 ] as const
               ).map((opt) => (
@@ -201,12 +204,12 @@ export function ExportModal({
               checked={showCountyBorders}
               onChange={(e) => setShowCountyBorders(e.target.checked)}
             />
-            <span>显示未简化县级边界线</span>
+            <span>显示县级边界线</span>
           </label>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
-          <span className="text-xs text-[var(--fg-muted)]">{status || '海报默认包含南海诸岛十段线插图框'}</span>
+          <span className="text-xs text-[var(--fg-muted)]">{status || '点击下载或复制高清 PNG 海报'}</span>
           <div className="flex items-center gap-2">
             <button
               type="button"

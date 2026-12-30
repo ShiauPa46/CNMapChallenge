@@ -67,7 +67,7 @@ const PREFECTURE_OVERRIDES = {
   '3100': '上海市',
   '5000': '重庆市',
   '3501M': '马祖（福建省）',
-  '4190': '省直辖县级行政区',
+  '4190': '济源市',
   '4290': '省直辖县级行政区',
   '4419': '东莞市',
   '4420': '中山市',
@@ -100,27 +100,93 @@ function loadPrefectureMap() {
   return map;
 }
 
-function shortenPrefecture(name) {
-  return name
-    .replace(/自治区直辖县级行政区/, '直辖县')
-    .replace(/省直辖县级行政区/, '省直辖')
-    .replace(/马祖（福建省）/, '马祖')
-    .replace(/(哈萨克|柯尔克孜|蒙古|藏族羌族|藏族|彝族|苗族侗族|布依族苗族|苗族|土家族苗族|朝鲜族|壮族苗族|哈尼族彝族|傣族景颇族|白族|傈僳族|傣族|回族|蒙古族藏族|果洛藏族|玉树藏族|海北藏族|黄南藏族|海南藏族|甘孜藏族|阿坝藏族|凉山彝族|黔东南苗族侗族|黔南布依族苗族|黔西南布依族苗族|文山壮族苗族|红河哈尼族彝族|西双版纳傣族|楚雄彝族|德宏傣族景颇族|怒江傈僳族|迪庆藏族|延边朝鲜族|恩施土家族苗族|湘西土家族苗族|临夏回族|甘南藏族|博尔塔拉蒙古|巴音郭楞蒙古|昌吉回族|克孜勒苏柯尔克孜|伊犁哈萨克)自治州$/, '')
-    .replace(/自治州$/, '')
-    .replace(/特别行政区$/, '')
-    .replace(/地区$/, '')
-    .replace(/盟$/, '')
-    .replace(/市$/, '')
-    .replace(/省$/, '') || name;
+const ETHNIC_NAMES = [
+  '乌孜别克', '柯尔克孜', '哈萨克', '达斡尔', '鄂温克', '鄂伦春', '俄罗斯', '塔吉克', '塔塔尔', '维吾尔',
+  '朝鲜', '蒙古', '土家', '布依', '哈尼', '景颇', '傈僳', '纳西', '高山', '东乡', '拉祜', '布朗', '撒拉',
+  '毛南', '仡佬', '阿昌', '普米', '德昂', '保安', '裕固', '独龙', '赫哲', '门巴', '珞巴', '基诺', '仫佬',
+  '锡伯', '壮', '回', '满', '藏', '彝', '苗', '侗', '瑶', '白', '傣', '黎', '佤', '畲', '水', '羌', '土',
+  '京', '怒',
+].sort((a, b) => b.length - a.length);
+
+const ETHNIC_SUFFIX_RE = new RegExp(`(?:${ETHNIC_NAMES.join('|')})族?$`);
+
+function stripEthnicSuffix(str) {
+  let s = str;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    const m = s.match(ETHNIC_SUFFIX_RE);
+    if (m) {
+      const next = s.slice(0, s.length - m[0].length);
+      if (next.length >= 2) {
+        s = next;
+        changed = true;
+      }
+    }
+  }
+  return s;
+}
+
+const REGION_SHORT_OVERRIDES = {
+  '连江县（马祖）': '马祖',
+  '连江县（福州）': '连江',
+  '澳门特别行政区': '澳门',
+  '三沙市': '三沙',
+  '新竹县': '竹县',
+  '新竹市': '竹市',
+  '嘉义县': '嘉县',
+  '嘉义市': '嘉市',
+  '临夏市': '临夏市',
+  '临夏县': '临夏县',
+  '和田市': '和田市',
+  '和田县': '和田县',
+  '伊宁市': '伊宁市',
+  '伊宁县': '伊宁县',
+  '井陉矿区': '井陉矿区',
+  '井陉县': '井陉县',
+  '鄂温克族自治旗': '鄂温克',
+  '鄂伦春自治旗': '鄂伦春',
+  '喀喇沁左翼蒙古族自治县': '喀左',
+  '莫力达瓦达斡尔族自治旗': '莫力达瓦',
+  '前郭尔罗斯蒙古族自治县': '前郭',
+  '积石山保安族东乡族撒拉族自治县': '积石山',
+  '双江拉祜族佤族布朗族傣族自治县': '双江',
+  '贡山独龙族怒族自治县': '贡山',
+  '镇沅彝族哈尼族拉祜族自治县': '镇沅',
+  '察布查尔锡伯自治县': '察布查尔',
+  '塔什库尔干塔吉克自治县': '塔县',
+  '龙胜各族自治县': '龙胜',
+  '隆林各族自治县': '隆林',
+  '东乡族自治县': '东乡',
+};
+
+function shortenPrefecture(code, name) {
+  if (code === '4190') return '济源';
+  if (code === '4290') return '省直辖';
+  if (code === '4690') return '省直辖';
+  if (code === '6290') return '省直辖';
+  if (code === '6590') return '直辖县';
+  if (code === '3501M') return '马祖';
+  let s = name.replace(/自治州$/, '');
+  s = stripEthnicSuffix(s);
+  const tail = s.replace(/(特别行政区|地区|盟|市|省)$/, '');
+  if (tail.length >= 2) s = tail;
+  return s || name;
 }
 
 function shortenRegion(name) {
-  if (name === '连江县（马祖）') return '马祖';
-  if (name === '连江县（福州）') return '连江';
-  if (name === '澳门特别行政区') return '澳门';
-  return name
-    .replace(/(自治县|自治旗|林区|特区|矿区)$/, '')
-    .replace(/[县市区旗]$/, '') || name;
+  if (REGION_SHORT_OVERRIDES[name]) return REGION_SHORT_OVERRIDES[name];
+  let s = name;
+  const adminStripped = s.replace(/(自治县|自治旗|林区|特区|矿区)$/, '');
+  if (adminStripped.length >= 2) s = adminStripped;
+  if (s.length > 2) {
+    const typeStripped = s.replace(/[县市区旗]$/, '');
+    if (typeStripped.length >= 2) s = typeStripped;
+  }
+  s = stripEthnicSuffix(s);
+  // Final safety: if somehow ethnic strip left trailing admin word or became too short
+  if (s.length < 2) return name;
+  return s;
 }
 
 // ---------- Geometry Helpers ----------
@@ -288,6 +354,7 @@ const HK_GROUPS = [
 const ALL_HK_GBS = new Set(HK_GROUPS.flatMap((g) => [...g.gbs]));
 
 const hkFeatures = [];
+const sanshaPolys = [];
 const processedFeatures = [];
 
 let inputVerts = 0;
@@ -300,6 +367,12 @@ for (const f of rawPolys) {
 
   if (ALL_HK_GBS.has(gb)) {
     hkFeatures.push(f);
+    continue;
+  }
+
+  // Merge Xisha (156460321) + Nansha (156460322) into single Sansha City (460300)
+  if (gb === '156460321' || gb === '156460322') {
+    sanshaPolys.push(...multi);
     continue;
   }
 
@@ -366,6 +439,17 @@ for (const f of rawPolys) {
   });
 }
 
+// Push merged Sansha City
+assert(sanshaPolys.length > 0, 'Expected Sansha polygons from 156460321/156460322');
+processedFeatures.push({
+  id: '460300',
+  name: '三沙市',
+  shortName: '三沙',
+  p: '46',
+  c: '4603',
+  coordinates: sanshaPolys,
+});
+
 // Merge HK 18 districts into 3 regions via unsimplified high-precision topology
 assert(hkFeatures.length === 18, `Expected 18 HK districts, got ${hkFeatures.length}`);
 const hkTopo = topology({ hk: { type: 'FeatureCollection', features: hkFeatures } }, 1e6);
@@ -384,11 +468,12 @@ for (const group of HK_GROUPS) {
   });
 }
 
-assert(processedFeatures.length === 2876, `Expected 2876 final regions, got ${processedFeatures.length}`);
+assert(processedFeatures.length === 2875, `Expected 2875 final regions, got ${processedFeatures.length}`);
 
-// Classify 7 boundary lines
+// Classify 7 boundary lines (split ten-dash into SCS 9-seg + TW 1-seg)
 const classifiedLines = [];
-let tenDashSegCount = 0;
+let tenDashScsCount = 0;
+let tenDashTwCount = 0;
 
 for (const f of rawLines) {
   const segs = f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates;
@@ -396,11 +481,11 @@ for (const f of rawLines) {
   let kind = null;
 
   if (minLat < 22 && maxLat < 22 && minLon > 107) {
-    kind = 'ten_dash';
-    tenDashSegCount += segs.length;
+    kind = 'ten_dash_scs';
+    tenDashScsCount += segs.length;
   } else if (minLon > 122 && maxLon < 123.5 && minLat > 23 && maxLat < 25) {
-    kind = 'ten_dash';
-    tenDashSegCount += segs.length;
+    kind = 'ten_dash_tw';
+    tenDashTwCount += segs.length;
   } else if (maxLon < 76 && minLat > 36) {
     kind = 'undemarcated';
   } else if (
@@ -417,7 +502,7 @@ for (const f of rawLines) {
   inputVerts += countGeoVerts(f.geometry);
 }
 
-assert(tenDashSegCount === 10, `Expected exactly 10 ten_dash segments, got ${tenDashSegCount}`);
+assert(tenDashScsCount === 9 && tenDashTwCount === 1, `Expected 9 SCS + 1 TW ten-dash segments, got ${tenDashScsCount} + ${tenDashTwCount}`);
 
 // Verify hierarchy labels exist for all 2,876 regions
 for (const r of processedFeatures) {
@@ -523,11 +608,11 @@ const projectedLines = classifiedLines.map((l) => ({
   },
 }));
 
-// Compute insetBounds covering South China Sea (lon 105.5..122.8, lat 2.8..24.8)
+// Compute tightened insetBounds covering South China Sea (lon 107.2..122.8, lat 3.3..23.5)
 const insetSamplePts = [
-  [105.5, 24.8], [122.8, 24.8],
-  [105.5, 2.8], [122.8, 2.8],
-  [114.0, 24.8], [114.0, 2.8],
+  [107.2, 23.5], [122.8, 23.5],
+  [107.2, 3.3], [122.8, 3.3],
+  [115.0, 23.5], [115.0, 3.3],
 ].map((pt) => baseProj(pt));
 let ix0 = Infinity, iy0 = Infinity, ix1 = -Infinity, iy1 = -Infinity;
 for (const [x, y] of insetSamplePts) {
@@ -563,7 +648,7 @@ const prefectures = [...prefAccum.entries()]
     return {
       code,
       name,
-      shortName: shortenPrefecture(name),
+      shortName: shortenPrefecture(code, name),
       provinceCode: acc.p,
       cx: round2(acc.wx / acc.w),
       cy: round2(acc.wy / acc.w),
@@ -608,10 +693,24 @@ const fjCount = regionMetas.filter((r) => r.p === '35').length;
 const hkCount = regionMetas.filter((r) => r.p === '81').length;
 const moCount = regionMetas.filter((r) => r.p === '82').length;
 
+const oneChar = regionMetas.filter((r) => r.shortName.length < 2);
+const leftoverZu = regionMetas.filter((r) => r.shortName.includes('族'));
+const autoPrefs = prefectures.filter((p) => p.name.includes('自治州'));
+
+assert(oneChar.length === 0, `Found 1-char region shortNames: ${JSON.stringify(oneChar.slice(0, 10))}`);
+
 console.log('=== ETL VERIFICATION SUMMARY ===');
 console.log(`Regions: ${regionMetas.length} (TW=${twCount}, FJ=${fjCount}, HK=${hkCount}, MO=${moCount})`);
 console.log(`Provinces: ${provinces.length}, Prefectures: ${prefectures.length}`);
-console.log(`Ten-dash segments: ${tenDashSegCount}`);
+console.log(`Ten-dash segments: ${tenDashScsCount} (SCS) + ${tenDashTwCount} (TW) = ${tenDashScsCount + tenDashTwCount}`);
+console.log(`1-char region shortNames: ${oneChar.length}`);
+console.log(`Leftover '族' in region shortNames: ${leftoverZu.length}`, leftoverZu.map((r) => `${r.name}->${r.shortName}`));
+console.log(`Sample checks:`, ['都安瑶族自治县', '曹县', '新竹县', '新竹市', '嘉义县', '嘉义市', '三沙市'].map((n) => {
+  const f = regionMetas.find((r) => r.name === n);
+  return f ? `${f.name}->${f.shortName}` : `${n}:MISSING`;
+}));
+console.log(`Pref 4190: ${JSON.stringify(prefectures.find((p) => p.code === '4190'))}`);
+console.log(`Autonomous prefectures (${autoPrefs.length}):`, autoPrefs.map((p) => p.shortName).join(', '));
 console.log(`Input vertices (incl. shared): ${inputVerts}`);
 console.log(`Deduplicated TopoJSON arcs: ${topo.arcs.length}, arc vertices: ${arcVerts}`);
 console.log(`mainBounds: ${JSON.stringify(mainBounds)}`);

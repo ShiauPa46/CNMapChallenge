@@ -11,6 +11,8 @@ interface SettingsModalProps {
   onResetTiers: () => void;
   theme: ThemeMode;
   onThemeChange: (theme: ThemeMode) => void;
+  showInset: boolean;
+  onShowInsetChange: (show: boolean) => void;
   onExportJson: () => SavePayloadV1 | null;
   onImportJson: (payload: unknown) => { ok: boolean; error?: string; count?: number };
   onClearAll: () => void;
@@ -24,6 +26,8 @@ export function SettingsModal({
   onResetTiers,
   theme,
   onThemeChange,
+  showInset,
+  onShowInsetChange,
   onExportJson,
   onImportJson,
   onClearAll,
@@ -75,31 +79,48 @@ export function SettingsModal({
   return (
     <ModalDialog open={open} onClose={onClose} title="设置与数据管理" maxWidthClass="max-w-xl">
       <div className="space-y-5 text-xs">
-        {/* Theme */}
-        <section>
-          <h2 className="mb-2 font-semibold text-[var(--fg-muted)]">界面外观</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                { id: 'system', label: '跟随系统' },
-                { id: 'light', label: '浅色模式' },
-                { id: 'dark', label: '深色模式' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onThemeChange(opt.id)}
-                className={`rounded-xl border px-3 py-2 font-medium transition cursor-pointer ${
-                  theme === opt.id
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+        {/* Theme & Display */}
+        <section className="space-y-3">
+          <div>
+            <h2 className="mb-2 font-semibold text-[var(--fg-muted)]">界面外观</h2>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'system', label: '跟随系统' },
+                  { id: 'light', label: '浅色模式' },
+                  { id: 'dark', label: '深色模式' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onThemeChange(opt.id)}
+                  className={`rounded-xl border px-3 py-2 font-medium transition cursor-pointer ${
+                    theme === opt.id
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
+
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 cursor-pointer">
+            <div>
+              <div className="font-semibold text-[var(--fg)]">显示南海诸岛小窗</div>
+              <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
+                点击小窗可直接标记三沙市；手机端默认关闭
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={showInset}
+              onChange={(e) => onShowInsetChange(e.target.checked)}
+              className="h-4 w-4 shrink-0 cursor-pointer"
+            />
+          </label>
         </section>
 
         {/* Custom Tiers */}
@@ -222,12 +243,7 @@ export function SettingsModal({
         </section>
 
         <section className="border-t border-[var(--border)] pt-3 text-[11px] leading-relaxed text-[var(--fg-muted)]">
-          <p>
-            <strong>数据说明：</strong>基于天地图标准行政区划县级 GeoJSON 制作，未做任何几何折点抽稀简化，含南海诸岛及十段线插图。按约定：台湾现行 22 县市中金门县与连江县（马祖）归入福建省分组展示，香港十八区合并为港岛、九龙、新界，澳门为完整一块。
-          </p>
-          <p className="mt-1">
-            所有足迹数据仅保存在你的浏览器本地（localStorage），或通过压缩后的 URL Hash 分享，不上传任何服务器。
-          </p>
+          <p>底图来源：天地图。所有足迹仅保存在本地浏览器，或通过压缩链接分享。</p>
         </section>
       </div>
     </ModalDialog>

@@ -1,6 +1,6 @@
 export type Bounds = [number, number, number, number]; // [minX, minY, maxX, maxY]
 
-export type LineKind = 'ten_dash' | 'undemarcated' | 'sar_border' | 'maritime';
+export type LineKind = 'ten_dash_scs' | 'ten_dash_tw' | 'undemarcated' | 'sar_border' | 'maritime';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -70,6 +70,8 @@ export interface LoadedMapData {
   regionById: Map<string, RegionGeometryData>;
   provinceByCode: Map<string, ProvinceMeta>;
   prefectureByCode: Map<string, PrefectureMeta>;
+  provincePaths: Map<string, Path2D>;
+  sanshaIndex: number;
   chinaLandPath: Path2D;
   countyBorderPath: Path2D;
   prefectureBorderPath: Path2D;
@@ -87,6 +89,7 @@ export interface ExportOptions {
   signature: string;
   showLabels: boolean;
   showCountyBorders: boolean;
+  hasSanshaAchievement?: boolean;
 }
 
 export interface SavePayloadV1 {

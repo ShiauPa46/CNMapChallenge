@@ -10,6 +10,7 @@ interface RegionPanelProps {
   values: Uint8Array;
   tiers: TierConfig[];
   stats: MapStats;
+  hasSanshaAchievement: boolean;
   onFocusRegion: (index: number) => void;
   onFocusProvince: (code: string) => void;
   onSetRegionLevel: (index: number, level: number) => void;
@@ -23,6 +24,7 @@ export function RegionPanel({
   values,
   tiers,
   stats,
+  hasSanshaAchievement,
   onFocusRegion,
   onFocusProvince,
   onSetRegionLevel,
@@ -392,6 +394,23 @@ export function RegionPanel({
               </div>
             </div>
           </div>
+
+          {/* Hidden Rare Achievement Card (only visible once unlocked!) */}
+          {hasSanshaAchievement && (
+            <div className="flex items-center gap-3 rounded-xl border border-amber-500/45 bg-amber-50/90 px-3 py-2.5 dark:bg-amber-950/35">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-lg">
+                🏆
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  隐藏稀有成就已解锁
+                </div>
+                <div className="text-xs font-extrabold text-[var(--fg)]">
+                  你居然去过三沙市？！
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Tier distribution */}
           <div>
