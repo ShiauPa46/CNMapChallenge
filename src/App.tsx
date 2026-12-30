@@ -194,12 +194,18 @@ export function App() {
 
       {/* Top Floating Toolbar */}
       <header
-        className={`pointer-events-none fixed left-0 top-0 z-20 flex flex-col gap-2 p-2.5 transition-[right] duration-200 xl:flex-row xl:items-center xl:justify-between sm:p-3.5 ${
-          panelOpen ? 'right-0 sm:right-[360px]' : 'right-0'
+        className={`pointer-events-none fixed left-0 top-0 z-20 flex flex-col gap-2 p-2.5 transition-[right] duration-200 sm:p-3.5 ${
+          panelOpen
+            ? 'right-0 sm:right-[360px] 2xl:flex-row 2xl:items-center 2xl:justify-between'
+            : 'right-0 xl:flex-row xl:items-center xl:justify-between'
         }`}
       >
         {/* Left: Brand & Live Score */}
-        <div className="pointer-events-auto flex items-center justify-between gap-2 xl:justify-start">
+        <div
+          className={`pointer-events-auto flex items-center justify-between gap-2 ${
+            panelOpen ? '2xl:justify-start' : 'xl:justify-start'
+          }`}
+        >
           <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-2xl glass-panel px-3 py-1.5 shadow-md">
             <div className="flex items-baseline gap-1.5">
               <span className="text-sm font-extrabold tracking-tight text-[var(--fg)]">中国县级制霸</span>
@@ -217,8 +223,8 @@ export function App() {
             </div>
           </div>
 
-          {/* Compact action buttons (shown when toolbar stacks vertically below xl) */}
-          <div className="flex shrink-0 items-center gap-1 xl:hidden">
+          {/* Compact action buttons (shown when toolbar stacks vertically) */}
+          <div className={`flex shrink-0 items-center gap-1 ${panelOpen ? '2xl:hidden' : 'xl:hidden'}`}>
             <button
               type="button"
               title="撤销 (Ctrl+Z)"
@@ -275,7 +281,11 @@ export function App() {
         </div>
 
         {/* Center: Brush / Mode Selector */}
-        <div className="pointer-events-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl glass-panel p-1 shadow-md xl:mx-auto">
+        <div
+          className={`pointer-events-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl glass-panel p-1 shadow-md ${
+            panelOpen ? '2xl:mx-auto' : 'xl:mx-auto'
+          }`}
+        >
           <button
             type="button"
             title="点击县区弹出等级选择（默认，拖拽移动地图）"
@@ -314,8 +324,12 @@ export function App() {
           })}
         </div>
 
-        {/* Right: Actions (Desktop xl+) */}
-        <div className="pointer-events-auto hidden shrink-0 items-center gap-1.5 whitespace-nowrap xl:flex">
+        {/* Right: Actions (Desktop single-row) */}
+        <div
+          className={`pointer-events-auto hidden shrink-0 items-center gap-1.5 whitespace-nowrap ${
+            panelOpen ? '2xl:flex' : 'xl:flex'
+          }`}
+        >
           <div className="flex items-center overflow-hidden rounded-2xl glass-panel shadow-md">
             <button
               type="button"

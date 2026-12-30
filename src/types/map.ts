@@ -59,15 +59,24 @@ export interface RegionGeometryData {
   polygons: number[][][][]; // MultiPolygon coordinates in Albers plane
 }
 
+export interface BorderChunk {
+  bbox: Bounds;
+  path: Path2D;
+}
+
 export interface LoadedMapData {
   meta: MapMeta;
   regions: RegionGeometryData[];
   regionById: Map<string, RegionGeometryData>;
   provinceByCode: Map<string, ProvinceMeta>;
   prefectureByCode: Map<string, PrefectureMeta>;
+  chinaLandPath: Path2D;
   countyBorderPath: Path2D;
   prefectureBorderPath: Path2D;
   provinceBorderPath: Path2D;
+  countyBorderChunks: BorderChunk[];
+  prefectureBorderChunks: BorderChunk[];
+  provinceBorderChunks: BorderChunk[];
   linePaths: Record<LineKind, Path2D>;
 }
 

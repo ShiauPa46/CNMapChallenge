@@ -1,5 +1,13 @@
-import { feature, mesh } from 'topojson-client';
-import type { LineKind, LoadedMapData, MapMeta, PrefectureMeta, ProvinceMeta, RegionGeometryData } from '../types/map';
+import { feature, merge, mesh } from 'topojson-client';
+import type {
+  BorderChunk,
+  LineKind,
+  LoadedMapData,
+  MapMeta,
+  PrefectureMeta,
+  ProvinceMeta,
+  RegionGeometryData,
+} from '../types/map';
 
 interface CountyProps {
   id: string;
@@ -82,6 +90,77 @@ function buildLinePathFromMesh(multiLineCoords: number[][][]): Path2D {
   return path;
 }
 
+function buildBorderChunks(multiLineCoords: number[][][], cols = 8, rows = 6): BorderChunk[] {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (let l = 0; l < multiLineCoords.length; l++) {
+    const seg = multiLineCoords[l];
+    for (let i = 0; i < seg.length; i++) {
+      const x = seg[i][0];
+      const y = seg[i][1];
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+
+  if (!Number.isFinite(minX)) return [];
+
+  const spanX = Math.max(1e-6, maxX - minX);
+  const spanY = Math.max(1e-6, maxY - minY);
+  const cellCount = cols * rows;
+  const cells: Array<{
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+    path: Path2D;
+    hasData: boolean;
+  }> = Array.from({ length: cellCount }, () => ({
+    minX: Infinity,
+    minY: Infinity,
+    maxX: -Infinity,
+    maxY: -Infinity,
+    path: new Path2D(),
+    hasData: false,
+  }));
+
+  for (let l = 0; l < multiLineCoords.length; l++) {
+    const seg = multiLineCoords[l];
+    if (seg.length === 0) continue;
+    const mid = seg[seg.length >> 1];
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(((mid[0] - minX) / spanX) * cols)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(((mid[1] - minY) / spanY) * rows)));
+    const cell = cells[row * cols + col];
+    cell.hasData = true;
+    cell.path.moveTo(seg[0][0], seg[0][1]);
+    for (let i = 0; i < seg.length; i++) {
+      const x = seg[i][0];
+      const y = seg[i][1];
+      if (i > 0) cell.path.lineTo(x, y);
+      if (x < cell.minX) cell.minX = x;
+      if (y < cell.minY) cell.minY = y;
+      if (x > cell.maxX) cell.maxX = x;
+      if (y > cell.maxY) cell.maxY = y;
+    }
+  }
+
+  const chunks: BorderChunk[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    if (!c.hasData) continue;
+    chunks.push({
+      bbox: [c.minX, c.minY, c.maxX, c.maxY],
+      path: c.path,
+    });
+  }
+  return chunks;
+}
+
 export async function loadMapData(onProgress?: (label: string) => void): Promise<LoadedMapData> {
   onProgress?.('正在加载中国县级行政区数据…');
 
@@ -147,9 +226,20 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
     return a === b || !pa || !pb || pa.p !== pb.p;
   });
 
+  // Build merged unsimplified outer China land silhouette (1 fill call instead of 2,876!)
+  const landMulti = merge(
+    topoArg,
+    topo.objects.counties.geometries as unknown as Parameters<typeof merge>[1],
+  ) as unknown as { type: 'MultiPolygon'; coordinates: number[][][][] };
+  const chinaLandPath = new Path2D();
+  addMultiPolygonToPath(chinaLandPath, landMulti.coordinates);
+
   const countyBorderPath = buildLinePathFromMesh(countyMesh.coordinates);
   const prefectureBorderPath = buildLinePathFromMesh(prefectureMesh.coordinates);
   const provinceBorderPath = buildLinePathFromMesh(provinceMesh.coordinates);
+  const countyBorderChunks = buildBorderChunks(countyMesh.coordinates, 8, 6);
+  const prefectureBorderChunks = buildBorderChunks(prefectureMesh.coordinates, 8, 6);
+  const provinceBorderChunks = buildBorderChunks(provinceMesh.coordinates, 8, 6);
 
   const linePaths: Record<LineKind, Path2D> = {
     ten_dash: new Path2D(),
@@ -185,9 +275,13 @@ export async function loadMapData(onProgress?: (label: string) => void): Promise
     regionById,
     provinceByCode,
     prefectureByCode,
+    chinaLandPath,
     countyBorderPath,
     prefectureBorderPath,
     provinceBorderPath,
+    countyBorderChunks,
+    prefectureBorderChunks,
+    provinceBorderChunks,
     linePaths,
   };
 }

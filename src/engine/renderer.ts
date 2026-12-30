@@ -1,4 +1,4 @@
-import type { LoadedMapData, TierConfig } from '../types/map';
+import type { BorderChunk, Bounds, LoadedMapData, TierConfig } from '../types/map';
 import type { InsetRect, ViewportTransform } from './hitTest';
 
 export interface MapPalette {
@@ -65,7 +65,7 @@ export function getMapPalette(isDark: boolean): MapPalette {
 }
 
 export function fitBoundsTransform(
-  bounds: [number, number, number, number],
+  bounds: Bounds,
   width: number,
   height: number,
   padding: { top?: number; right?: number; bottom?: number; left?: number } = {},
@@ -86,85 +86,101 @@ export function fitBoundsTransform(
   };
 }
 
+export function buildTierPaths(mapData: LoadedMapData, values: Uint8Array): Array<Path2D | null> {
+  const paths: Array<Path2D | null> = [null, null, null, null, null, null];
+  const regions = mapData.regions;
+  const limit = Math.min(regions.length, values.length);
+  for (let i = 0; i < limit; i++) {
+    const lv = values[i];
+    if (lv >= 1 && lv <= 5) {
+      let target = paths[lv];
+      if (!target) {
+        target = new Path2D();
+        paths[lv] = target;
+      }
+      target.addPath(regions[i].path);
+    }
+  }
+  return paths;
+}
+
+function strokeChunks(ctx: CanvasRenderingContext2D, chunks: BorderChunk[], viewBounds: Bounds): void {
+  const [vx0, vy0, vx1, vy1] = viewBounds;
+  for (let i = 0; i < chunks.length; i++) {
+    const ch = chunks[i];
+    const bb = ch.bbox;
+    if (bb[2] < vx0 || bb[0] > vx1 || bb[3] < vy0 || bb[1] > vy1) continue;
+    ctx.stroke(ch.path);
+  }
+}
+
+function boundsIntersect(a: Bounds, b: Bounds): boolean {
+  return a[2] >= b[0] && a[0] <= b[2] && a[3] >= b[1] && a[1] <= b[3];
+}
+
 function drawVectorScene(
   ctx: CanvasRenderingContext2D,
   mapData: LoadedMapData,
-  values: Uint8Array,
+  tierPaths: Array<Path2D | null>,
   colorByLevel: string[],
   palette: MapPalette,
   invScale: number,
-  viewBounds: [number, number, number, number],
+  viewBounds: Bounds,
   options: {
     showCountyBorders: boolean;
-    hoveredIndex: number;
-    selectedIndex: number;
-    flashIndex: number;
-    flashAlpha: number;
     isInset: boolean;
+    insetWidth?: number;
   },
 ): void {
-  const [vx0, vy0, vx1, vy1] = viewBounds;
-  const regions = mapData.regions;
-
-  // Group regions by color level to minimize fillStyle switches
-  const buckets: number[][] = [[], [], [], [], [], []];
-  for (let i = 0; i < regions.length; i++) {
-    const bb = regions[i].meta.bbox;
-    if (bb[2] < vx0 || bb[0] > vx1 || bb[3] < vy0 || bb[1] > vy1) continue;
-    const lv = values[i] ?? 0;
-    buckets[lv].push(i);
-  }
-
-  // Unvisited land first
+  // 1 call for entire China unsimplified land silhouette
   ctx.fillStyle = palette.land;
-  for (let k = 0; k < buckets[0].length; k++) {
-    ctx.fill(regions[buckets[0][k]].path);
-  }
+  ctx.fill(mapData.chinaLandPath);
 
-  // Visited levels
+  // <= 5 calls for all colored regions combined
   for (let lv = 1; lv <= 5; lv++) {
-    const list = buckets[lv];
-    if (list.length === 0) continue;
+    const p = tierPaths[lv];
+    if (!p) continue;
     ctx.fillStyle = colorByLevel[lv];
-    for (let k = 0; k < list.length; k++) {
-      ctx.fill(regions[list[k]].path);
-    }
+    ctx.fill(p);
   }
 
-  // Flash highlight (from search jump)
-  if (options.flashIndex >= 0 && options.flashAlpha > 0) {
-    const target = regions[options.flashIndex];
-    if (target) {
+  // Borders — spatially culled & crisp screen-space widths
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const pxScale = 1 / invScale;
+  const insetW = options.insetWidth ?? 0;
+
+  if (options.showCountyBorders) {
+    if (options.isInset) {
+      if (insetW >= 190) {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = palette.countyBorder;
+        ctx.lineWidth = 0.45 * invScale;
+        strokeChunks(ctx, mapData.countyBorderChunks, viewBounds);
+        ctx.restore();
+      }
+    } else if (pxScale >= 0.45) {
+      const alphaBoost = Math.min(1, (pxScale - 0.3) / 1.4);
       ctx.save();
-      ctx.globalAlpha = options.flashAlpha;
-      ctx.fillStyle = palette.flashFill;
-      ctx.fill(target.path);
+      ctx.globalAlpha = alphaBoost;
+      ctx.strokeStyle = palette.countyBorder;
+      ctx.lineWidth = 0.65 * invScale;
+      strokeChunks(ctx, mapData.countyBorderChunks, viewBounds);
       ctx.restore();
     }
   }
 
-  // Borders — crisp screen-space widths
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  const pxScale = 1 / invScale; // effective screen scale
-  if (options.showCountyBorders && (options.isInset || pxScale >= 0.45)) {
-    const alphaBoost = options.isInset ? 0.55 : Math.min(1, (pxScale - 0.3) / 1.4);
-    ctx.save();
-    ctx.globalAlpha = alphaBoost;
-    ctx.strokeStyle = palette.countyBorder;
-    ctx.lineWidth = (options.isInset ? 0.45 : 0.65) * invScale;
-    ctx.stroke(mapData.countyBorderPath);
-    ctx.restore();
+  if (!options.isInset || insetW >= 190) {
+    ctx.strokeStyle = palette.prefectureBorder;
+    ctx.lineWidth = (options.isInset ? 0.5 : 0.8) * invScale;
+    strokeChunks(ctx, mapData.prefectureBorderChunks, viewBounds);
   }
-
-  ctx.strokeStyle = palette.prefectureBorder;
-  ctx.lineWidth = (options.isInset ? 0.5 : 0.8) * invScale;
-  ctx.stroke(mapData.prefectureBorderPath);
 
   ctx.strokeStyle = palette.provinceBorder;
   ctx.lineWidth = (options.isInset ? 0.8 : 1.3) * invScale;
-  ctx.stroke(mapData.provinceBorderPath);
+  strokeChunks(ctx, mapData.provinceBorderChunks, viewBounds);
 
   // SAR borders
   ctx.strokeStyle = palette.sarBorder;
@@ -172,38 +188,24 @@ function drawVectorScene(
   ctx.stroke(mapData.linePaths.sar_border);
 
   // Maritime estuary line
-  ctx.strokeStyle = palette.maritime;
-  ctx.lineWidth = 0.7 * invScale;
-  ctx.stroke(mapData.linePaths.maritime);
+  if (!options.isInset) {
+    ctx.strokeStyle = palette.maritime;
+    ctx.lineWidth = 0.7 * invScale;
+    ctx.stroke(mapData.linePaths.maritime);
 
-  // Undemarcated border (dashed)
-  ctx.save();
-  ctx.setLineDash([4 * invScale, 3 * invScale]);
-  ctx.strokeStyle = palette.undemarcated;
-  ctx.lineWidth = 1.2 * invScale;
-  ctx.stroke(mapData.linePaths.undemarcated);
-  ctx.restore();
+    // Undemarcated border (dashed)
+    ctx.save();
+    ctx.setLineDash([4 * invScale, 3 * invScale]);
+    ctx.strokeStyle = palette.undemarcated;
+    ctx.lineWidth = 1.2 * invScale;
+    ctx.stroke(mapData.linePaths.undemarcated);
+    ctx.restore();
+  }
 
   // Ten-dash line (南海断续线 + 台湾以东第10段)
   ctx.strokeStyle = palette.tenDash;
   ctx.lineWidth = (options.isInset ? 1.85 : 2.1) * invScale;
   ctx.stroke(mapData.linePaths.ten_dash);
-
-  // Selected / Hovered highlight ring
-  if (options.selectedIndex >= 0 && regions[options.selectedIndex]) {
-    ctx.strokeStyle = palette.hoverStroke;
-    ctx.lineWidth = 2.4 * invScale;
-    ctx.stroke(regions[options.selectedIndex].path);
-  }
-  if (
-    options.hoveredIndex >= 0 &&
-    options.hoveredIndex !== options.selectedIndex &&
-    regions[options.hoveredIndex]
-  ) {
-    ctx.strokeStyle = palette.hoverStroke;
-    ctx.lineWidth = 1.8 * invScale;
-    ctx.stroke(regions[options.hoveredIndex].path);
-  }
 }
 
 interface LabelBox {
@@ -269,18 +271,15 @@ function drawLabels(
   };
 
   if (scale < 1.9) {
-    // Province labels
     const fontSize = Math.max(10, Math.min(13, 11 * Math.pow(scale, 0.25)));
     for (const p of mapData.meta.provinces) {
       tryPlace(p.shortName, p.cx, p.cy, fontSize, true);
     }
   } else if (scale < 5.0) {
-    // Prefecture labels + visited counties when zoomed closer
     for (const pref of mapData.meta.prefectures) {
       tryPlace(pref.shortName, pref.cx, pref.cy, 11, true);
     }
   } else {
-    // County labels (prioritize visited counties slightly for better feedback)
     const visitedFirst: number[] = [];
     const rest: number[] = [];
     for (let i = 0; i < mapData.regions.length; i++) {
@@ -298,6 +297,208 @@ function drawLabels(
     for (const idx of rest) {
       const r = mapData.regions[idx].meta;
       tryPlace(r.shortName, r.cx, r.cy, 11, false);
+    }
+  }
+}
+
+export interface BaseMapOptions {
+  isDark: boolean;
+  showLabels: boolean;
+  showCountyBorders: boolean;
+  insetRectForLabelAvoidance: InsetRect | null;
+  backgroundOverride?: string;
+}
+
+export function renderBaseMap(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  viewport: ViewportTransform,
+  mapData: LoadedMapData,
+  values: Uint8Array,
+  tierPaths: Array<Path2D | null>,
+  tiers: TierConfig[],
+  options: BaseMapOptions,
+): void {
+  const palette = getMapPalette(options.isDark);
+  const colorByLevel: string[] = Array(6).fill(palette.land);
+  for (const t of tiers) {
+    colorByLevel[t.level] = t.color;
+  }
+
+  ctx.fillStyle = options.backgroundOverride ?? palette.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  const viewBounds: Bounds = [
+    -viewport.offsetX / viewport.scale - 2,
+    -viewport.offsetY / viewport.scale - 2,
+    (width - viewport.offsetX) / viewport.scale + 2,
+    (height - viewport.offsetY) / viewport.scale + 2,
+  ];
+
+  ctx.save();
+  ctx.translate(viewport.offsetX, viewport.offsetY);
+  ctx.scale(viewport.scale, viewport.scale);
+  drawVectorScene(ctx, mapData, tierPaths, colorByLevel, palette, 1 / viewport.scale, viewBounds, {
+    showCountyBorders: options.showCountyBorders,
+    isInset: false,
+  });
+  ctx.restore();
+
+  if (options.showLabels) {
+    drawLabels(
+      ctx,
+      mapData,
+      viewport,
+      width,
+      height,
+      palette,
+      options.insetRectForLabelAvoidance,
+      values,
+    );
+  }
+}
+
+export function renderInsetBox(
+  ctx: CanvasRenderingContext2D,
+  r: InsetRect,
+  mapData: LoadedMapData,
+  tierPaths: Array<Path2D | null>,
+  tiers: TierConfig[],
+  isDark: boolean,
+  showCountyBorders = true,
+  withShadow = true,
+): void {
+  const palette = getMapPalette(isDark);
+  const colorByLevel: string[] = Array(6).fill(palette.land);
+  for (const t of tiers) {
+    colorByLevel[t.level] = t.color;
+  }
+
+  if (withShadow) {
+    ctx.save();
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.12)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = palette.insetBg;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = palette.insetBg;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+  }
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+
+  ctx.translate(r.offsetX, r.offsetY);
+  ctx.scale(r.scale, r.scale);
+  drawVectorScene(ctx, mapData, tierPaths, colorByLevel, palette, 1 / r.scale, mapData.meta.insetBounds, {
+    showCountyBorders,
+    isInset: true,
+    insetWidth: r.w,
+  });
+  ctx.restore();
+
+  ctx.strokeStyle = palette.insetBorder;
+  ctx.lineWidth = 1.25;
+  ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+
+  const capSize = Math.max(9, Math.min(12, Math.round(r.w * 0.088)));
+  ctx.save();
+  ctx.font = `600 ${capSize}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  ctx.fillStyle = palette.insetTitle;
+  ctx.fillText('南海诸岛', r.x + r.w / 2, r.y + r.h - 5);
+  ctx.restore();
+}
+
+export interface OverlayOptions {
+  isDark: boolean;
+  hoveredIndex: number;
+  selectedIndex: number;
+  flashIndex: number;
+  flashAlpha: number;
+}
+
+export function renderOverlayScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  viewport: ViewportTransform,
+  insetRect: InsetRect | null,
+  showInset: boolean,
+  mapData: LoadedMapData,
+  options: OverlayOptions,
+): void {
+  ctx.clearRect(0, 0, width, height);
+
+  const hasFlash = options.flashIndex >= 0 && options.flashAlpha > 0;
+  const hasSelected = options.selectedIndex >= 0;
+  const hasHovered = options.hoveredIndex >= 0 && options.hoveredIndex !== options.selectedIndex;
+  if (!hasFlash && !hasSelected && !hasHovered) return;
+
+  const palette = getMapPalette(options.isDark);
+  const regions = mapData.regions;
+
+  const drawHighlights = (invScale: number) => {
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (hasFlash) {
+      const target = regions[options.flashIndex];
+      if (target) {
+        ctx.save();
+        ctx.globalAlpha = options.flashAlpha;
+        ctx.fillStyle = palette.flashFill;
+        ctx.fill(target.path);
+        ctx.restore();
+      }
+    }
+    if (hasSelected) {
+      const target = regions[options.selectedIndex];
+      if (target) {
+        ctx.strokeStyle = palette.hoverStroke;
+        ctx.lineWidth = 2.4 * invScale;
+        ctx.stroke(target.path);
+      }
+    }
+    if (hasHovered) {
+      const target = regions[options.hoveredIndex];
+      if (target) {
+        ctx.strokeStyle = palette.hoverStroke;
+        ctx.lineWidth = 1.8 * invScale;
+        ctx.stroke(target.path);
+      }
+    }
+  };
+
+  // Main map highlights
+  ctx.save();
+  ctx.translate(viewport.offsetX, viewport.offsetY);
+  ctx.scale(viewport.scale, viewport.scale);
+  drawHighlights(1 / viewport.scale);
+  ctx.restore();
+
+  // Clip highlights into South China Sea inset box if relevant
+  if (showInset && insetRect) {
+    const ib = mapData.meta.insetBounds;
+    const anyInInset =
+      (hasFlash && regions[options.flashIndex] && boundsIntersect(regions[options.flashIndex].meta.bbox, ib)) ||
+      (hasSelected && regions[options.selectedIndex] && boundsIntersect(regions[options.selectedIndex].meta.bbox, ib)) ||
+      (hasHovered && regions[options.hoveredIndex] && boundsIntersect(regions[options.hoveredIndex].meta.bbox, ib));
+
+    if (anyInInset) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(insetRect.x, insetRect.y, insetRect.w, insetRect.h);
+      ctx.clip();
+      ctx.translate(insetRect.offsetX, insetRect.offsetY);
+      ctx.scale(insetRect.scale, insetRect.scale);
+      drawHighlights(1 / insetRect.scale);
+      ctx.restore();
     }
   }
 }
@@ -325,94 +526,25 @@ export function renderMapScene(
   tiers: TierConfig[],
   options: RenderOptions,
 ): void {
-  const palette = getMapPalette(options.isDark);
-  const colorByLevel: string[] = Array(6).fill(palette.land);
-  for (const t of tiers) {
-    colorByLevel[t.level] = t.color;
-  }
-
-  // Background
-  ctx.fillStyle = options.backgroundOverride ?? palette.bg;
-  ctx.fillRect(0, 0, width, height);
-
-  // Main map view bounds in Albers coords
-  const viewBounds: [number, number, number, number] = [
-    -viewport.offsetX / viewport.scale - 2,
-    -viewport.offsetY / viewport.scale - 2,
-    (width - viewport.offsetX) / viewport.scale + 2,
-    (height - viewport.offsetY) / viewport.scale + 2,
-  ];
-
-  ctx.save();
-  ctx.translate(viewport.offsetX, viewport.offsetY);
-  ctx.scale(viewport.scale, viewport.scale);
-  drawVectorScene(ctx, mapData, values, colorByLevel, palette, 1 / viewport.scale, viewBounds, {
+  const tierPaths = buildTierPaths(mapData, values);
+  renderBaseMap(ctx, width, height, viewport, mapData, values, tierPaths, tiers, {
+    isDark: options.isDark,
+    showLabels: options.showLabels,
     showCountyBorders: options.showCountyBorders,
-    hoveredIndex: options.hoveredIndex,
-    selectedIndex: options.selectedIndex,
-    flashIndex: options.flashIndex,
-    flashAlpha: options.flashAlpha,
-    isInset: false,
+    insetRectForLabelAvoidance: options.showInset ? options.insetRect : null,
+    backgroundOverride: options.backgroundOverride,
   });
-  ctx.restore();
 
-  // Labels
-  if (options.showLabels) {
-    drawLabels(ctx, mapData, viewport, width, height, palette, options.showInset ? options.insetRect : null, values);
-  }
-
-  // South China Sea inset box (南海诸岛插图框)
   if (options.showInset && options.insetRect) {
-    const r = options.insetRect;
-    ctx.save();
-
-    // Subtle card shadow
-    ctx.shadowColor = options.isDark ? 'rgba(0,0,0,0.45)' : 'rgba(15,23,42,0.12)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetY = 2;
-    ctx.fillStyle = palette.insetBg;
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.restore();
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(r.x, r.y, r.w, r.h);
-    ctx.clip();
-
-    ctx.translate(r.offsetX, r.offsetY);
-    ctx.scale(r.scale, r.scale);
-    drawVectorScene(
+    renderInsetBox(
       ctx,
+      options.insetRect,
       mapData,
-      values,
-      colorByLevel,
-      palette,
-      1 / r.scale,
-      mapData.meta.insetBounds,
-      {
-        showCountyBorders: options.showCountyBorders,
-        hoveredIndex: options.hoveredIndex,
-        selectedIndex: options.selectedIndex,
-        flashIndex: options.flashIndex,
-        flashAlpha: options.flashAlpha,
-        isInset: true,
-      },
+      tierPaths,
+      tiers,
+      options.isDark,
+      options.showCountyBorders,
+      true,
     );
-    ctx.restore();
-
-    // Inset border
-    ctx.strokeStyle = palette.insetBorder;
-    ctx.lineWidth = 1.25;
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-
-    // Inset caption
-    const capSize = Math.max(9, Math.min(12, Math.round(r.w * 0.088)));
-    ctx.save();
-    ctx.font = `600 ${capSize}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = palette.insetTitle;
-    ctx.fillText('南海诸岛', r.x + r.w / 2, r.y + r.h - 5);
-    ctx.restore();
   }
 }
