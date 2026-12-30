@@ -1,0 +1,37 @@
+{
+  "name": "cn-map-challenge",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "build:map": "node scripts/build-map-data.mjs",
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "deploy": "cf deploy ./dist"
+  },
+  "dependencies": {
+    "lucide-react": "^1.97.0",
+    "rbush": "^4.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "topojson-client": "^3.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/rbush": "^4.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/topojson-client": "^3.1.5",
+    "@vitejs/plugin-react": "^6.4.0",
+    "cf": "^1.4.0",
+    "d3-geo": "^3.1.2",
+    "polylabel": "^2.1.0",
+    "tailwindcss": "^4.3.5",
+    "topojson-server": "^3.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
