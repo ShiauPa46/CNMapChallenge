@@ -167,7 +167,7 @@ export function App() {
 
       {/* Shared Link Banner */}
       {store.isViewingShared && (
-        <div className="fixed left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full glass-panel px-3.5 py-1.5 text-xs shadow-lg sm:top-20">
+        <div className="fixed left-1/2 top-28 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full glass-panel px-3.5 py-1.5 text-xs shadow-lg xl:top-20">
           <span className="font-medium">正在查看分享地图</span>
           <button
             type="button"
@@ -193,13 +193,17 @@ export function App() {
       )}
 
       {/* Top Floating Toolbar */}
-      <header className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between sm:p-3.5">
+      <header
+        className={`pointer-events-none fixed left-0 top-0 z-20 flex flex-col gap-2 p-2.5 transition-[right] duration-200 xl:flex-row xl:items-center xl:justify-between sm:p-3.5 ${
+          panelOpen ? 'right-0 sm:right-[360px]' : 'right-0'
+        }`}
+      >
         {/* Left: Brand & Live Score */}
-        <div className="pointer-events-auto flex items-center justify-between gap-2 sm:justify-start">
-          <div className="flex items-center gap-2.5 rounded-2xl glass-panel px-3 py-1.5 shadow-md">
+        <div className="pointer-events-auto flex items-center justify-between gap-2 xl:justify-start">
+          <div className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-2xl glass-panel px-3 py-1.5 shadow-md">
             <div className="flex items-baseline gap-1.5">
               <span className="text-sm font-extrabold tracking-tight text-[var(--fg)]">中国县级制霸</span>
-              <span className="hidden text-[10px] font-medium text-[var(--fg-muted)] sm:inline">未简化版</span>
+              <span className="hidden text-[10px] font-medium text-[var(--fg-muted)] 2xl:inline">未简化版</span>
             </div>
             <div className="h-4 w-px bg-[var(--border)]" />
             <div className="flex items-baseline gap-1 tabular-nums">
@@ -213,42 +217,70 @@ export function App() {
             </div>
           </div>
 
-          {/* Mobile action quick buttons */}
-          <div className="flex items-center gap-1 sm:hidden">
+          {/* Compact action buttons (shown when toolbar stacks vertically below xl) */}
+          <div className="flex shrink-0 items-center gap-1 xl:hidden">
             <button
               type="button"
-              aria-label="打开区划与统计"
-              onClick={() => setPanelOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md cursor-pointer"
+              title="撤销 (Ctrl+Z)"
+              disabled={!store.canUndo}
+              onClick={store.undo}
+              className="hidden h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md hover:bg-[var(--surface-hover)] disabled:opacity-35 sm:flex cursor-pointer disabled:cursor-default"
             >
-              <List className="h-4 w-4" />
+              <Undo2 className="h-4 w-4" />
             </button>
             <button
               type="button"
-              aria-label="导出海报"
-              onClick={() => setExportOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-md cursor-pointer"
+              title="重做 (Ctrl+Y)"
+              disabled={!store.canRedo}
+              onClick={store.redo}
+              className="hidden h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md hover:bg-[var(--surface-hover)] disabled:opacity-35 sm:flex cursor-pointer disabled:cursor-default"
             >
-              <ImageIcon className="h-4 w-4" />
+              <Redo2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="打开区划与统计"
+              onClick={() => setPanelOpen((v) => !v)}
+              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl glass-panel px-2.5 text-xs font-semibold shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
+            >
+              <List className="h-4 w-4" />
+              <span className="hidden sm:inline">区划/统计</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleShare()}
+              title="复制压缩分享链接"
+              className="hidden h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md hover:bg-[var(--surface-hover)] sm:flex cursor-pointer"
+            >
+              <Share2 className="h-4 w-4" />
             </button>
             <button
               type="button"
               aria-label="设置"
               onClick={() => setSettingsOpen(true)}
-              className="flex h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-xl glass-panel shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
             >
               <Settings className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="导出海报"
+              onClick={() => setExportOpen(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[var(--accent)] px-3 text-xs font-semibold text-white shadow-md cursor-pointer"
+            >
+              <ImageIcon className="h-4 w-4" />
+              <span className="hidden sm:inline">导出海报</span>
             </button>
           </div>
         </div>
 
         {/* Center: Brush / Mode Selector */}
-        <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl glass-panel p-1 shadow-md">
+        <div className="pointer-events-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl glass-panel p-1 shadow-md xl:mx-auto">
           <button
             type="button"
             title="点击县区弹出等级选择（默认，拖拽移动地图）"
             onClick={() => store.setActiveBrush(null)}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               store.activeBrush === null
                 ? 'bg-[var(--fg)] text-[var(--surface)]'
                 : 'text-[var(--fg-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]'
@@ -266,7 +298,7 @@ export function App() {
                 type="button"
                 title={t.level === 0 ? '擦除模式：按住拖过设为未到访' : `画刷模式：按住拖过涂成「${t.label}」`}
                 onClick={() => store.setActiveBrush(active ? null : t.level)}
-                className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
+                className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                   active
                     ? 'bg-[var(--surface)] text-[var(--fg)] ring-2 ring-[var(--fg)]'
                     : 'text-[var(--fg)] hover:bg-[var(--surface-hover)]'
@@ -282,8 +314,8 @@ export function App() {
           })}
         </div>
 
-        {/* Right: Actions (Desktop) */}
-        <div className="pointer-events-auto hidden items-center gap-1.5 sm:flex">
+        {/* Right: Actions (Desktop xl+) */}
+        <div className="pointer-events-auto hidden shrink-0 items-center gap-1.5 whitespace-nowrap xl:flex">
           <div className="flex items-center overflow-hidden rounded-2xl glass-panel shadow-md">
             <button
               type="button"
@@ -309,7 +341,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setPanelOpen((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-2xl glass-panel px-3 text-xs font-semibold shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl glass-panel px-3 text-xs font-semibold shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <List className="h-3.5 w-3.5" />
             <span>区划 / 统计</span>
@@ -319,7 +351,7 @@ export function App() {
             type="button"
             onClick={() => void handleShare()}
             title="复制压缩分享链接"
-            className="flex h-9 w-9 items-center justify-center rounded-2xl glass-panel shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl glass-panel shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <Share2 className="h-4 w-4" />
           </button>
@@ -328,7 +360,7 @@ export function App() {
             type="button"
             onClick={() => setSettingsOpen(true)}
             title="设置与导入导出"
-            className="flex h-9 w-9 items-center justify-center rounded-2xl glass-panel shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl glass-panel shadow-md hover:bg-[var(--surface-hover)] cursor-pointer"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -336,7 +368,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setExportOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-white shadow-md transition hover:opacity-90 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-white shadow-md transition hover:opacity-90 cursor-pointer"
           >
             <ImageIcon className="h-3.5 w-3.5" />
             <span>导出海报</span>
